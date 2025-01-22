@@ -6,8 +6,6 @@ from numba import njit
 from ..logging import get_logger
 from ..typing import ndarrbool, ndarrf64, ndarri64
 
-# logging.config.fileConfig("logging.conf")
-# logger = logging.getLogger("ARUCatalog")
 logger = get_logger(__name__)
 
 
