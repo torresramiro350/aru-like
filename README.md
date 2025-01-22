@@ -23,7 +23,7 @@ wide-field-of-view experiments
 Package can be installed via `pip`
 
 > [!TIP]
-> The package should eventually be published, but for now it can be 
+> The package should eventually be published, but for now it can be
 via installed via `pip`
 
 ```bash
