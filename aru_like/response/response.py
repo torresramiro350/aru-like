@@ -1,0 +1,151 @@
+import collections
+from pathlib import Path
+
+import boost_histogram as bh
+import numpy as np
+import uproot as up
+
+from ..typing.types_catalog import ndarrbool, ndarrf64, ndarri64
+
+
+def get_declination_bin(
+    response_file: Path, declination: ndarrf64, fov_filter: ndarrbool
+) -> ndarri64 | int:
+    """Get the declination bin for a given pixel declination
+
+    :param declination: declination(s) of the pixel
+    :return: declination bin(s)
+    """
+    with up.open(response_file, handler=up.MemmapSource) as ioresponse:  # pyright: ignore
+        lower_edges: ndarrf64 = ioresponse["DecBins/lowerEdge"].array(library="np")  # pyright: ignore
+        # upper_edges: ndarrf64 = ioresponse["DecBins/upperEdge"].array(library="np")  # pyright: ignore
+
+    # NOTE: this assumes that the declination bins are sorted in increasing order
+    declination_bins_for_all_pixels = (
+        np.searchsorted(lower_edges, declination[~fov_filter], side="left") - 1
+    )
+
+    declination_bins_for_all_pixels[declination_bins_for_all_pixels < 0] = 0
+
+    return declination_bins_for_all_pixels
+
+
+def compute_quantile_from_hist(
+    psf_hist: bh.Histogram,
+    containment_radii_level: float = 0.68,
+) -> float:
+    """Compute the PSF containment for the desired containment level using the empirical
+    distribution function of the PSF histogram. The quantile is computed using the values
+    of the ecdf as input to an interpolating function, which is used to improve the
+    accuracy of the quantile result (this method simulates ROOT's TProfile::GetQuantile
+    method)
+
+    :param psf_data: PSF histogram data from response file
+    :param containment_radii_level: containment fraction of PSF desired
+    :param single_source_declination: if True, will return a single dec bin
+    :return: PSF containment radius for each bin for all declination bins or a single
+    dec bin, if specified
+
+    Example usage:
+
+    # the histogram is loaded via the module `boost_histogram`
+    >>> psf_hist = bh.Histogram(bh.axis.Variable([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]))
+
+    >>> psf_quantile_radius = compute_quantile_from_hist(
+    ...     psf_hist, containment_radii_level=0.68
+    ... )
+    """
+
+    from scipy.interpolate import interp1d
+
+    pdf = psf_hist.values() / psf_hist.values().sum()
+    ecdf = np.cumsum(pdf, dtype=np.float64)  # empirical CDF
+
+    # let's make an interpolating function so that we can get closer (more accurate)
+    interp_func = interp1d(psf_hist.axes[0].centers, ecdf, kind="linear")
+    interp_xvals = np.linspace(
+        psf_hist.axes[0].centers[0], psf_hist.axes[0].centers[-1], 500
+    )
+    interp_quant_idx = np.argmin(
+        abs(interp_func(interp_xvals) - containment_radii_level)
+    )
+
+    return interp_xvals[interp_quant_idx]
+
+
+def get_psf_containment_radii(
+    response_file: Path,
+    containment_radii_level: float = 0.68,
+    source_declination: float | None = None,
+) -> (
+    collections.OrderedDict[tuple[int, str], float]
+    | collections.OrderedDict[str, float]
+):
+    """Load the information from a maptree and organize it into a dictionary
+
+    :param response_file: Path to the response file in ROOT format
+    :param source_declination: Declination of the source, if provided will return
+    a single dec bin, otherwise it will store all dec bins
+    :return: dictionary of binned data by declination and nHit analysis bin
+    """
+
+    _is_numeric_name: bool = False
+    with up.open(response_file, handler=up.MemmapSource) as ioresponse:  # pyright: ignore
+        # HAWC moved from the numeric definition specified by `id` to `name`
+        # LHAASO is still using this definition, however, so we check here for
+        # both cases to make the reading of the response file more general
+        if ioresponse.get("AnalysisBins/id", None) is not None:
+            analysis_bins: list[str] = (
+                ioresponse["AnalysisBins/id"].array(library="np").astype(str).tolist()  # pyright: ignore
+            )
+            _is_numeric_name = True
+        else:
+            analysis_bins = (
+                ioresponse["AnalysisBins/name"].array(library="np").astype(str).tolist()  # pyright: ignore
+            )
+
+        lower_edges: ndarrf64 = ioresponse["DecBins/lowerEdge"].array(library="np")  # pyright: ignore
+
+        if source_declination is not None:
+            # look for the crab
+            # we won't read the whole declination bins since the PSF is the same for
+            # all declinations for LHAASO
+            response_data_single_dec_bin: collections.OrderedDict[str, float] = (
+                collections.OrderedDict()
+            )
+            dec_bin = np.searchsorted(lower_edges, source_declination, side="right") - 1
+            for bin_id in analysis_bins:
+                bin_name = str(bin_id).zfill(2) if _is_numeric_name else bin_id
+                dec_bin_name = str(dec_bin).zfill(2)
+
+                psf_hist: bh.Histogram = ioresponse[
+                    f"dec_{dec_bin_name}/nh_{bin_name}/PSF_dec{dec_bin}_nh{bin_id}"
+                ].to_boost()  # type: ignore
+
+                response_data_single_dec_bin[bin_id] = compute_quantile_from_hist(
+                    psf_hist,
+                    containment_radii_level=containment_radii_level,
+                )
+
+            return response_data_single_dec_bin
+
+        # HAWC data format
+        # read the PSF for different declination bins
+        response_data: collections.OrderedDict[tuple[int, str], float] = (
+            collections.OrderedDict()
+        )
+
+        for dec_bin, _ in enumerate(lower_edges):
+            for bin_id in analysis_bins:
+                bin_name = str(bin_id).zfill(2) if _is_numeric_name else bin_id
+                dec_bin_name = str(dec_bin).zfill(2)
+
+                psf_hist = ioresponse[
+                    f"dec_{dec_bin_name}/nh_{bin_name}/PSF_dec{dec_bin}_nh{bin_id}"
+                ].to_boost()  # pyright: ignore
+
+                response_data[(dec_bin, bin_id)] = compute_quantile_from_hist(
+                    psf_hist,
+                    containment_radii_level=containment_radii_level,
+                )
+        return response_data

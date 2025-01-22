@@ -1,0 +1,13 @@
+import collections
+
+import numpy as np
+from numpy.ma import MaskedArray
+from numpy.typing import NDArray
+
+type ndarrf64 = NDArray[np.float64]
+type ndarri64 = NDArray[np.int64]
+type ndarrbool = NDArray[np.bool_]
+type SkyMapList = dict[str, ndarrf64 | ndarri64]
+type UnmaskedMaptreeContainer = collections.OrderedDict[str, SkyMapList]
+type SkyMapContainer = collections.OrderedDict[str, MaskedArray]
+type MaptreeContainer = collections.OrderedDict[str, SkyMapContainer]
