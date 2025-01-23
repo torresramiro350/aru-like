@@ -243,3 +243,186 @@ def save_processed_map(
                 val = maptree_metadata["ntransits"] * 24.0
 
             hdr[key] = (val, comment)
+
+
+def display_ts_dist(
+    ts_map: MaskedArray, outdir: Path, outname: str, dof: int = 1, fit_chi2: bool = False
+) -> None:
+    """Plot the TS distribution for all sky and save the figure with a desired path
+
+    :param ts_map: TS skymap for the sky within the fov of the experiment
+    :param outdir: Location where to store the figure
+    :param outname: Name of the figure to save in `outdir`
+    :param dof: Number of degrees of freedom. In theory, this should be equivalent to
+    the number of analysis bins used to compute the TS map. Note: this isn't always true,
+    because when statistics become low, the skymap doesn't contribute a full degree of
+    freedom.
+    """
+    import matplotlib.pyplot as plt
+    from scipy.stats import chi2
+
+    logger.info(f"Degrees of freedom {dof}")
+
+    good_vals = (~np.isnan(ts_map.compressed())) & (~np.isinf(ts_map.compressed()))
+    max_idx = np.nanargmax(ts_map.compressed()[good_vals])
+    vals, vbins = np.histogram(
+        ts_map.compressed(),
+        bins="auto",
+        density=True,
+        range=(0, ts_map.compressed()[max_idx]),
+    )
+
+    # ts_hist_vals = np.arange(0.0, ts_map.compressed(), 0.5)
+    ts_hist_vals = np.arange(0.0, ts_map.compressed()[max_idx], 0.5)
+    chi2_vals = chi2.pdf(ts_hist_vals, df=dof, loc=0, scale=1)
+
+    fig = plt.figure()
+    ax = fig.add_subplot(111)
+    ax.plot(
+        ts_hist_vals, chi2_vals, label=r"$\chi_{exp}^{2}$=" + f"{dof:.2f}", linestyle="--"
+    )
+
+    if fit_chi2:
+        logger.info("Fitting the degrees of freedom")
+
+        dof_eff, loc, scale = chi2.fit(
+            ts_map.compressed()[
+                (~np.isnan(ts_map.compressed())) & (~np.isinf(ts_map.compressed()))
+            ],
+            floc=0,
+            fscale=1,
+        )
+        logger.info(
+            f"Chi square with DOF: {dof_eff:.3f} with loc: {loc:.3f} and scale: {scale:.3f}"
+        )
+
+        ax.plot(
+            ts_hist_vals,
+            chi2.pdf(ts_hist_vals, df=dof_eff, loc=loc, scale=scale),
+            label=r"$\chi_{eff}^{2}$=" + f"{dof_eff:.2f}",
+            linestyle="-",
+        )
+
+    ax.stairs(vals, vbins, fill=True, color="grey", label="TS distribution", alpha=0.5)
+    ax.set_ylim(top=1.0, bottom=0.0)
+    ax.set_xlabel("TS")
+    ax.legend(loc="best")
+
+    fig.savefig(outdir / f"tsmap_{outname}.png", dpi=300)
+
+
+def display_ts_map(
+    ts_map: MaskedArray,
+    outname: str,
+    outdir: Path,
+    fov_filter: ndarrbool,
+    start_time: float,
+    stop_time: float,
+    ra: float = 83.63,
+    dec: float = 22.02,
+) -> None:
+    """Generate a skymap using the mollview projection for TS statistic
+
+    :param ts_map_file: Input skymap with TS values
+    :param outdir: Path where to store the figure
+    :param fov_filter: Filter that ignores all pixels that are outside of the experiment's
+    fiedl of view
+    :param start_time: Approximate first observation time for the map [MJD]
+    :param stop_time: Approximate final observation time for the map [MJD]
+    :param ra: Right ascencion of the center of the map [degree]
+    :param dec: Declination of the center of the map [degree]
+    """
+    import matplotlib.pyplot as plt
+
+    ts_map_masked = hp.ma(ts_map)
+    ts_map_masked.mask = fov_filter
+
+    fig = plt.figure(figsize=(14, 12))
+    hp.mollzoom(
+        ts_map_masked,
+        fig=fig,
+        rot=[ra, dec, 0],
+        coord="C",
+        unit="TS",
+        title=f"{start_time:.2f} to {stop_time:.2f} [MJD]",
+        cmap="magma",
+    )
+
+    logger.info("Saving %s", outdir / f"{outname}_2d.png")
+    fig.savefig(outdir / f"{outname}_2d.png", dpi=300)
+
+
+def display_sig_dist(sig_map: MaskedArray, outdir: Path, outname: str) -> None:
+    """Plot the TS distribution for all sky and save the figure with a desired path
+
+    :param ts_map: TS skymap for the sky within the fov of the experiment
+    :param outdir: Location where to store the figure
+    :param outname: Name of the figure to save in `outdir`
+    """
+    import matplotlib.pyplot as plt
+
+    # TODO: handle the nans (this is mostly due to low statistics from high bins)
+    max_idx = np.nanargmax(sig_map.compressed()[~np.isinf(sig_map.compressed())])
+    min_idx = np.nanargmin(sig_map.compressed()[~np.isinf(sig_map.compressed())])
+
+    vals, vbins = np.histogram(
+        sig_map.compressed()[
+            (~np.isnan(sig_map.compressed())) & (~np.isinf(sig_map.compressed()))
+        ],
+        bins="auto",
+        range=(sig_map.compressed()[min_idx], sig_map.compressed()[max_idx]),
+    )
+
+    fig = plt.figure()
+    ax = fig.add_subplot(111)
+    ax.stairs(vals, vbins, fill=True, color="grey", label="Significance distribution")
+    ax.set_xlabel(r"$\sigma$")
+    ax.set_yscale("log")
+    ax.legend(loc="best")
+
+    fig.savefig(outdir / f"sigmap_{outname}.png", dpi=300)
+
+
+def display_sig_map(
+    sig_map: MaskedArray,
+    outname: str,
+    outdir: Path,
+    fov_filter: ndarrbool,
+    start_time: float,
+    stop_time: float,
+    ra: float = 83.63,
+    dec: float = 22.02,
+) -> None:
+    """Generate a skymap using the mollview projection for significance
+
+    :param sig_map_file: Input skymap with significance values
+    :param outdir: Path where to store the figure
+    :param fov_filter: Filter that ignores all pixels that are outside of the experiment's
+    fiedl of view
+    :param start_time: Approximate first observation time for the map [MJD]
+    :param stop_time: Approximate final observation time for the map [MJD]
+    :param ra: Right ascencion of the center of the map [degree]
+    :param dec: Declination of the center of the map [degree]
+    """
+    import matplotlib.pyplot as plt
+
+    with fits.open(sig_map_file) as hdul:
+        header = hdul[0].header  # pyright: ignore
+        start_mjd: float = header["STARTMJD"]
+
+    sig_map_masked = hp.ma(sig_map)
+    sig_map_masked.mask = fov_filter
+    fig = plt.figure(figsize=(14, 12))
+
+    hp.mollzoom(
+        sig_map_masked,
+        fig=fig,
+        rot=[ra, dec, 0],
+        coord="C",
+        unit=r"$\sigma$",
+        title=f"{start_time:.2f} to {stop_time:.2f} [MJD]",
+        cmap="magma",
+    )
+
+    logger.info("Saving %s", outdir / f"{outname}_2d.png")
+    fig.savefig(outdir / f"{outname}_2d.png", dpi=300)
