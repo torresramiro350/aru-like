@@ -54,8 +54,9 @@ def main(
     ] = 80,
     outdir: Annotated[Path, typer.Option(help="Path to output directory")] = Path.cwd(),
 ) -> None:
-    """Perform top-hat smoothing over a counts maptree using the format of wide-field-of view
-    gamma-ray observatories
+    """Perform top-hat smoothing over a counts maptree (using the format of wide-field-of
+    view gamma-ray observatories) using the 68% containment of the detector's response
+    function as the radius of the hat.
     """
 
     # generate the output directory to store the results
