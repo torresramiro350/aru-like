@@ -26,7 +26,9 @@ def get_fov_filter(min_dec_range: float, max_dec_range: float, nside: int) -> nd
 
     >>> nside = 1024
     >>> min_dec, max_dec = -26.0, 64.0
-    >>> fov_filter = get_fov_filter(min_dec, max_dec, nside)
+    >>> fov_filter = get_fov_filter(
+    ...     min_dec=min_dec, max_dec=max_dec, nside=nside
+    ... )
     """
 
     _, all_sky_lats = hp.pix2ang(
