@@ -38,29 +38,25 @@ def main(
     maptree_infile: Annotated[str, typer.Argument(help="Path to daily maptree")],
     response_infile: Annotated[str, typer.Argument(help="Path to response file")],
     remote: Annotated[
-        bool, typer.Option(is_flag=True, help="Remote location for smoothed maptree")
-    ],
+        bool, typer.Option(help="Remote location for smoothed maptree")
+    ] = False,
     nside: Annotated[int, typer.Option("--nside", help="HEALPix nside")] = 1024,
     source_declination: Annotated[
         float, typer.Option("--dec", help="Declination of the source")
     ] = 22,
     declination_range_min: Annotated[
         float,
-        typer.Option(
-            "--min-dec",
-            help="Minimum declination from experiment's FOV",
-        ),
+        typer.Option("--min-dec", help="Minimum declination from experiment's FOV"),
     ] = -20,
     declination_range_max: Annotated[
         float,
-        typer.Option(
-            "--max-dec",
-            help="Maximum declination from experiment's FOV",
-        ),
+        typer.Option("--max-dec", help="Maximum declination from experiment's FOV"),
     ] = 80,
     outdir: Annotated[Path, typer.Option(help="Path to output directory")] = Path.cwd(),
 ) -> None:
-    """Main driver function"""
+    """Perform top-hat smoothing over a counts maptree using the format of wide-field-of view
+    gamma-ray observatories
+    """
 
     # generate the output directory to store the results
     generate_outdir(outdir)

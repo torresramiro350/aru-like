@@ -57,10 +57,7 @@ def read_maptree_metadata_remote(
     return outmaptree_metadata
 
 
-def load_maptree_remote(
-    dailymap_path: str,
-    nworkers: int = 4,
-) -> MaptreeContainer:
+def load_maptree_remote(dailymap_path: str, nworkers: int = 4) -> MaptreeContainer:
     """Load the information from a maptree and organize it into a dictionary. Use this
     function when dealing with remote xrootd file systems.
 
@@ -73,9 +70,7 @@ def load_maptree_remote(
 
     # up.open(dailymap_path, handler=up.MemmapSource) as iomaptree,  # pyright: ignore
     with up.open(  # pyright: ignore
-        dailymap_path,
-        xrootd_handler=up.MultithreadedXRootDSource,
-        num_workers=nworkers,
+        dailymap_path, xrootd_handler=up.MultithreadedXRootDSource, num_workers=nworkers
     ) as iomaptree:
         logger.info("Reading the maptree data")
         analysis_bins: list[str] = (
@@ -169,10 +164,7 @@ def retrieve_skymap_per_bin(
     return (bin_id, maptree_directory[skymap_entry_key_corrected].array(library="np"))  # pyright: ignore
 
 
-def load_maptree(
-    dailymap_path: Path,
-    nworkers: int = 4,
-) -> MaptreeContainer:
+def load_maptree(dailymap_path: Path, nworkers: int = 4) -> MaptreeContainer:
     """Load the information from a maptree and organize it into a dictionary
 
     :param dailymap_path: Daily maptree in ROOT format
@@ -206,10 +198,7 @@ def load_maptree(
         )
         for bin_id in analysis_bins:
             maptree_data[f"{bin_id}"] = collections.OrderedDict(
-                {
-                    "data": results_data[bin_id],
-                    "bkg": results_bkg[bin_id],
-                }
+                {"data": results_data[bin_id], "bkg": results_bkg[bin_id]}
             )
 
         return maptree_data

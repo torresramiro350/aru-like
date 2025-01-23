@@ -246,7 +246,11 @@ def save_processed_map(
 
 
 def display_ts_dist(
-    ts_map: MaskedArray, outdir: Path, outname: str, dof: int = 1, fit_chi2: bool = False
+    ts_map: MaskedArray,
+    outdir: Path,
+    outname: str,
+    dof: int = 1,
+    fit_chi2: bool = False,
 ) -> None:
     """Plot the TS distribution for all sky and save the figure with a desired path
 
@@ -279,7 +283,10 @@ def display_ts_dist(
     fig = plt.figure()
     ax = fig.add_subplot(111)
     ax.plot(
-        ts_hist_vals, chi2_vals, label=r"$\chi_{exp}^{2}$=" + f"{dof:.2f}", linestyle="--"
+        ts_hist_vals,
+        chi2_vals,
+        label=r"$\chi_{exp}^{2}$=" + f"{dof:.2f}",
+        linestyle="--",
     )
 
     if fit_chi2:
