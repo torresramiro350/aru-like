@@ -1,11 +1,9 @@
-
-
 <!-- toc -->
 
 - [ARU-Like](#aru-like)
-  * [Intro](#intro)
-  * [Environment](#environment)
-      - [Examples:](#examples)
+  - [Intro](#intro)
+  - [Environment](#environment)
+    - [Examples](#examples)
 
 <!-- tocstop -->
 
@@ -23,19 +21,26 @@ wide-field-of-view experiments
 
 Package can be installed via `pip`. Built using [uv](https://docs.astral.sh/uv/).
 
-#### Examples:
+> [!NOTE]
+> Eventually this will released, but for now clone the repo and run
+
+```bash
+uv pip install .
+```
+
+<!-- ```bash -->
+<!-- uv pip install git+https://github.com/LHAASO-SJTU/aru-like.git -->
+<!-- ``` -->
+
+#### Examples
 
 Examples are under development. So far, there is a cli showing how to perform the
 top-hat smoothing.
 
+> [!NOTE]
+> The cli apps below are accessible from anywhere
+
 ```bash
 smoothedmap --help
-```
-
-> [!TIP]
-> The package should eventually be published, but for now it can be
-via installed via `pip`
-
-```bash
-python -m pip install git+https://github.com/LHAASO-SJTU/aru-like.git
+arumap --help
 ```
