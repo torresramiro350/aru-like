@@ -31,8 +31,7 @@ def get_declination_bin(
 
 
 def compute_quantile_from_hist(
-    psf_hist: bh.Histogram,
-    containment_radii_level: float = 0.68,
+    psf_hist: bh.Histogram, containment_radii_level: float = 0.68
 ) -> float:
     """Compute the PSF containment for the desired containment level using the empirical
     distribution function of the PSF histogram. The quantile is computed using the values
@@ -49,7 +48,9 @@ def compute_quantile_from_hist(
     Example usage:
 
     # the histogram is loaded via the module `boost_histogram`
-    >>> psf_hist = bh.Histogram(bh.axis.Variable([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]))
+    >>> psf_hist = bh.Histogram(
+    ...     bh.axis.Variable([0.1, 0.2, 0.3, 0.4, 0.5, 0.6])
+    ... )
 
     >>> psf_quantile_radius = compute_quantile_from_hist(
     ...     psf_hist, containment_radii_level=0.68
@@ -123,8 +124,7 @@ def get_psf_containment_radii(
                 ].to_boost()  # type: ignore
 
                 response_data_single_dec_bin[bin_id] = compute_quantile_from_hist(
-                    psf_hist,
-                    containment_radii_level=containment_radii_level,
+                    psf_hist, containment_radii_level=containment_radii_level
                 )
 
             return response_data_single_dec_bin
@@ -145,7 +145,6 @@ def get_psf_containment_radii(
                 ].to_boost()  # pyright: ignore
 
                 response_data[(dec_bin, bin_id)] = compute_quantile_from_hist(
-                    psf_hist,
-                    containment_radii_level=containment_radii_level,
+                    psf_hist, containment_radii_level=containment_radii_level
                 )
         return response_data

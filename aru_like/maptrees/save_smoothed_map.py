@@ -33,7 +33,12 @@ def save_smoothed_map(
     Example usage:
 
     >>> maptree_metadata = collections.OrderedDict(
-    ...     {"nside": 1024, "startmjd": 0, "stopmjd": 0, "ntransits": 0}
+    ...     {
+    ...         "nside": 1024,
+    ...         "startmjd": 0,
+    ...         "stopmjd": 0,
+    ...         "ntransits": 0,
+    ...     }
     ... )
     >>> maptree_map_data = collections.OrderedDict(
     ...     {
@@ -56,10 +61,7 @@ def save_smoothed_map(
     logger.info(
         f"Saving smoothed maptree to {outdir / f'{output_maptree_name}_smoothed.hd5'}"
     )
-    with h5py.File(
-        outdir / f"{output_maptree_name}_smoothed.hd5",
-        "w",
-    ) as iohd5:
+    with h5py.File(outdir / f"{output_maptree_name}_smoothed.hd5", "w") as iohd5:
         outmaptree = iohd5.create_group("maptree")
 
         # TODO: test how the output hd5 file looks like
@@ -80,16 +82,8 @@ def save_smoothed_map(
             bkg_map: MaskedArray = hp.ma(maptree_map_data[bin_id]["bkg"])
             bkg_map.mask = experiment_fov_filter
 
-            outdata.create_dataset(
-                bin_id,
-                data=data_map,
-                compression="gzip",
-            )
-            outdatabkg.create_dataset(
-                bin_id,
-                data=bkg_map,
-                compression="gzip",
-            )
+            outdata.create_dataset(bin_id, data=data_map, compression="gzip")
+            outdatabkg.create_dataset(bin_id, data=bkg_map, compression="gzip")
 
 
 def read_smoothed_map(
@@ -105,7 +99,9 @@ def read_smoothed_map(
     >>> metadata, smoothed_map_data = read_smoothed_map(
     ...     Path.cwd() / "test_maptree_smoothed.hd5"
     ... )
-    >>> print(metadata["nside"])  # should return the nside of the skymap
+    >>> print(
+    ...     metadata["nside"]
+    ... )  # should return the nside of the skymap
     >>> # read a specific bin
     >>> print(smoothed_map_data["0"]["data"])
     >>> # or the background

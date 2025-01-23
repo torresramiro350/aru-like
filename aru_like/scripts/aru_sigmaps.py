@@ -76,7 +76,11 @@ def display_sig_dist(sig_map: MaskedArray, outdir: Path, outname: str) -> None:
 
 
 def display_ts_dist(
-    ts_map: MaskedArray, outdir: Path, outname: str, dof: int = 1, fit_chi2: bool = False
+    ts_map: MaskedArray,
+    outdir: Path,
+    outname: str,
+    dof: int = 1,
+    fit_chi2: bool = False,
 ) -> None:
     """Plot the TS distribution for all sky and save the figure with a desired path
 
@@ -109,7 +113,10 @@ def display_ts_dist(
     fig = plt.figure()
     ax = fig.add_subplot(111)
     ax.plot(
-        ts_hist_vals, chi2_vals, label=r"$\chi_{exp}^{2}$=" + f"{dof:.2f}", linestyle="--"
+        ts_hist_vals,
+        chi2_vals,
+        label=r"$\chi_{exp}^{2}$=" + f"{dof:.2f}",
+        linestyle="--",
     )
 
     if fit_chi2:
@@ -243,7 +250,8 @@ def main(
         typer.Option("--ra", help="Right ascencion of the center of the map [degree]"),
     ] = 83.63,
     dec_coord: Annotated[
-        float, typer.Option("--dec", help="Declination of the center of the map [degree]")
+        float,
+        typer.Option("--dec", help="Declination of the center of the map [degree]"),
     ] = 22.02,
     generate_figures: Annotated[
         bool, typer.Option("--figs", is_flag=True, help="Generate 2D maps")
@@ -286,10 +294,12 @@ def main(
             fov_mask=experiment_fov_filter,
         )
 
-        null_hypothesis_maptree[bin_id], alt_hypothesis_maptree[bin_id] = get_loglike_map(
-            exp_counts_map,
-            short_term_maptree[bin_id]["data"],  # pyright: ignore
-            experiment_fov_filter,
+        null_hypothesis_maptree[bin_id], alt_hypothesis_maptree[bin_id] = (
+            get_loglike_map(
+                exp_counts_map,
+                short_term_maptree[bin_id]["data"],  # pyright: ignore
+                experiment_fov_filter,
+            )
         )
 
     combined_high_fhit_exp_long_term = np.zeros_like(
