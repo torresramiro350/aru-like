@@ -9,10 +9,6 @@ from scipy.stats import chi2, norm, poisson
 from ..logging import get_logger
 from ..typing import SkyMapContainer, ndarrbool, ndarrf64
 
-# from types_catalog import SkyMapContainer, ndarrbool, ndarrf64
-# logging.config.fileConfig("logging.conf")
-# logger = logging.getLogger("ARUCatalog")
-
 logger = get_logger(__name__)
 
 
