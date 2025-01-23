@@ -2,6 +2,7 @@
 
 - [ARU-Like](#aru-like)
   - [Intro](#intro)
+  - [Methodology](#methodology)
   - [Environment](#environment)
     - [Examples](#examples)
 
@@ -13,6 +14,17 @@
 
 Looking for flaring activity in the TeV sky. This primarily focus on data from
 wide-field-of-view experiments
+
+## Methodology
+
+Below is a simple breakdown of the overall project approach:
+
+- Smoothing of long term and short term maps: signal maps are smoothed over
+  with a top-hat corresponding to the 68% containment of the PSF, whereas the
+  background is smoothed with a top-hat of 5 degrees in radius.
+- The expected counts maps are obtained by using the ratio of short-term background
+  and long-term counts to scale the signal maps.
+- The TS maps are computed following the definitions described in the ts_maps.py module
 
 ## Environment
 
