@@ -29,12 +29,12 @@ requires = ["setuptools", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
-# where = ["."]
-where = ["aru_like"]
+where = ["."]
+# where = ["aru_like"]
 
 [project.scripts]
-smoothedmap = "scripts.map_smoothing:app"
-arumap = "scripts.aru_sigmaps:app"
+smoothedmap = "aru_like.scripts.map_smoothing:app"
+arumap = "aru_like.scripts.aru_sigmaps:app"
 
 [tool.uv]
 environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
