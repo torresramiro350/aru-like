@@ -46,6 +46,8 @@ Package can be installed via `pip`. Built using [uv](https://docs.astral.sh/uv/)
 <!-- ``` -->
 
 ```bash
+git clone git@github.com:LHAASO-SJTU/aru-like.git
+cd aru-like
 uv pip install .
 ```
 
