@@ -2,10 +2,13 @@ import collections
 from pathlib import Path
 
 import healpy as hp
+import matplotlib.patheffects as pe
+import matplotlib.pyplot as plt
 import numpy as np
 from numpy.ma import MaskedArray
 from scipy.stats import chi2, norm, poisson
 
+from ..color_palette import gamma_color_map
 from ..logging import get_logger
 from ..typing import SkyMapContainer, ndarrbool, ndarrf64
 
@@ -433,3 +436,123 @@ def display_sig_map(
 
     logger.info("Saving %s", outdir / f"{outname}_2d.png")
     fig.savefig(outdir / f"{outname}_2d.png", dpi=300)
+
+
+def display_sig_source(
+    sig_map_file: Path,
+    outdir: Path,
+    fov_filter: ndarrbool,
+    ra: float = 83.63,
+    dec: float = 22.02,
+    source_name: str = "Crab",
+    **catalog_args: list[str] | list[float],
+) -> None:
+    """Generate significance map for a given region around a source of interest and
+    save the figure.
+
+    :param sig_map_file: all sky significance map
+    :param outdir: location of where to store the figure
+    :param fov_filter: filter to ignore pixels that are outside the fov of the experiment
+    :param ra: RA coordinate of source (J2000)
+    :param dec: Dec coordinate of source (J2000)
+    :param source_name: Name of the source
+    :param catalog_args: RA and Dec of the source labels for the given region
+    """
+    from astropy.io import fits
+
+    with fits.open(sig_map_file) as hdul:
+        header = hdul[0].header  # pyright: ignore
+        start_mjd: float = header["STARTMJD"]
+
+    # NOTE: the healpy convention requires the range of longitudes to be between
+    # [-180., 180.]. That is, for any right ascencion value above 180, subtract 360
+    # to ensure the same convention.
+    lon = (ra - 360.0) if ra > 180.0 else ra
+    sigmap = hp.read_map(sig_map_file, field=0)
+    sigmap: MaskedArray = hp.ma(sigmap)
+    sigmap.mask = fov_filter
+
+    lonra: list[float] = [lon - 5.0, lon + 5.0]
+    latra: list[float] = [dec - 5.0, dec + 5.0]
+
+    pix_at_source = hp.ang2pix(1024, lon, dec, lonlat=True)
+
+    sigmap_arr = hp.cartview(
+        sigmap,
+        coord="C",
+        unit="sigma",
+        xsize=180,
+        ysize=180,
+        lonra=lonra,
+        latra=latra,
+        nest=False,
+        return_projected_map=True,
+    )
+
+    fig = plt.figure(figsize=(10, 10))
+    ax = fig.add_subplot(111)
+
+    roi_sig = ax.imshow(
+        sigmap_arr,
+        cmap=gamma_color_map(),
+        extent=(lonra[1], lonra[0], latra[0], latra[1]),
+        vmin=0.0,
+        vmax=5.0,
+        interpolation="bilinear",
+        aspect="equal",
+    )
+
+    # NOTE: add source labels only if the catalog file is provided
+    if catalog_args:
+        ra_pos: list[float] = catalog_args["source_ras"]  # pyright: ignore
+        dec_pos: list[float] = catalog_args["source_decs"]  # pyright: ignore
+        src_names: list[str] = catalog_args["sources"]  # pyright: ignore
+
+        for src_name, src_ra, src_dec in zip(src_names, ra_pos, dec_pos):
+            lon = (src_ra - 360.0) if src_ra > 180.0 else src_ra
+
+            # only plot the sources that are within the vicinity of the source
+            if (lon < lonra[1] and lon > lonra[0]) and (
+                src_dec > latra[0] and src_dec < latra[1]
+            ):
+                ax.scatter(
+                    lon,
+                    src_dec,
+                    marker="P",
+                    edgecolor="white",
+                    facecolor="black",
+                    s=120,
+                )
+                ax.text(
+                    lon + 0.25,
+                    src_dec + 0.25,
+                    src_name,
+                    color="white",
+                    rotation=30,
+                    fontdict={"size": 14, "weight": "bold"},
+                    path_effects=[pe.withStroke(linewidth=3, foreground="black")],
+                )
+
+                # retrieve the significance at the current sky position
+                pix_at_source = hp.ang2pix(1024, lon, dec, lonlat=True)
+                logger.info(
+                    f"Significance at source: {sigmap[pix_at_source]} for MJD: {start_mjd:.2f}"
+                )
+
+    # adjust some parameters for better readibility
+    ax.tick_params(axis="both", which="major", labelsize=14)
+    ax.set_xlabel(r"$\alpha$", fontsize=16)
+    ax.set_ylabel(r"$\delta$", fontsize=16)
+    ax.set_title(f"{source_name} [T: {start_mjd:.2f} MJD]", fontsize=18)
+
+    # Control the appearance of the colorbar
+    cbar = plt.colorbar(roi_sig, fraction=0.046, pad=0.04)
+    cbar.ax.set_ylabel(r"$\sigma$", fontsize=16)
+    cbar.ax.tick_params(labelsize=14)
+
+    outmap_name = sig_map_file.stem.split(".fits")
+    logger.info("Saving %s", outdir / f"{outmap_name[0]}_{source_name}_cart.png")
+    fig.savefig(outdir / f"{outmap_name[0]}_{source_name}_cart.png", dpi=300)
+
+    # close some figures to prevent high memory usage
+    plt.close(fig)
