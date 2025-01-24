@@ -416,10 +416,6 @@ def display_sig_map(
     """
     import matplotlib.pyplot as plt
 
-    with fits.open(sig_map_file) as hdul:
-        header = hdul[0].header  # pyright: ignore
-        start_mjd: float = header["STARTMJD"]
-
     sig_map_masked = hp.ma(sig_map)
     sig_map_masked.mask = fov_filter
     fig = plt.figure(figsize=(14, 12))
