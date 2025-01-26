@@ -79,7 +79,7 @@ def get_ts_map(
     """
     from tqdm import tqdm
 
-    bin_id = list(null_hyp_maps.keys())[0]
+    bin_id = list(null_hyp_maps.keys())[0]  # pyright: ignore[reportUnknownArgumentType]
 
     # todo: perform operations over all analysis bins
     null_hyp_tot = np.zeros_like(null_hyp_maps[bin_id].data, dtype=float)
@@ -89,8 +89,8 @@ def get_ts_map(
         null_hyp_tot += null_hyp_maps[binid]
         alt_hyp_tot += alt_hyp_maps[binid]
 
-    alt_hyp_tot = hp.ma(alt_hyp_tot)
-    null_hyp_tot = hp.ma(null_hyp_tot)
+    alt_hyp_tot = hp.ma(alt_hyp_tot)  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
+    null_hyp_tot = hp.ma(null_hyp_tot)  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
 
     alt_hyp_tot.mask = fov_mask
     null_hyp_tot.mask = fov_mask

@@ -20,8 +20,8 @@ def get_all_sky_pos_vecs(nside: int) -> ndarrf64:
     >>> nside = healpy.npix2nside(maptree_skymap)
     >>> position_vecs = get_all_sky_pos_vecs(nside)
     """
-    theta, phi = hp.pix2ang(nside, np.arange(hp.nside2npix(nside)))
-    position_vecs = hp.ang2vec(theta, phi)
+    theta, phi = hp.pix2ang(nside, np.arange(hp.nside2npix(nside)))  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
+    position_vecs = hp.ang2vec(theta, phi)  # pyright: ignore[reportUnknownMemberType]
 
     return position_vecs
 
