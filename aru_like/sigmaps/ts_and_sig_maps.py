@@ -95,11 +95,11 @@ def get_ts_map(
     alt_hyp_tot.mask = fov_mask
     null_hyp_tot.mask = fov_mask
 
-    llratio: MaskedArray = -2 * (null_hyp_tot - alt_hyp_tot)
-    llratio = hp.ma(llratio)
+    llratio: MaskedArray = -2 * (null_hyp_tot - alt_hyp_tot)  # pyright: ignore[reportUnknownVariableType]
+    llratio = hp.ma(llratio)  # pyright: ignore[reportUnknownVariableType,reportUnknownMemberType]
     llratio.mask = fov_mask
 
-    return llratio
+    return llratio  # pyright: ignore[reportUnknownVariableType]
 
 
 def get_significance_map(
