@@ -5,7 +5,8 @@ import boost_histogram as bh
 import numpy as np
 import uproot as up
 
-from ..typing.types_catalog import ndarrbool, ndarrf64, ndarri64
+# from ..typing.types_catalog import ndarrbool, ndarrf64, ndarri64
+from ..typing import ndarrbool, ndarrf64, ndarri64
 
 
 def get_declination_bin(
