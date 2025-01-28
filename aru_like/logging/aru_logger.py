@@ -1,4 +1,5 @@
 import logging
+from typing import override
 
 from colorama import Fore, Style, init
 
@@ -8,7 +9,7 @@ init(autoreset=True)
 
 class ColorFormatter(logging.Formatter):
     # Define colors for log levels
-    COLORS = {
+    COLORS: dict[str, str] = {
         "DEBUG": Fore.BLUE,
         "INFO": Fore.GREEN,
         "WARNING": Fore.YELLOW,
@@ -16,7 +17,8 @@ class ColorFormatter(logging.Formatter):
         "CRITICAL": Style.BRIGHT + Fore.RED,
     }
 
-    def format(self, record):
+    @override
+    def format(self, record: logging.LogRecord) -> str:
         log_color = self.COLORS.get(record.levelname, "")
         record.msg = f"{log_color}{record.msg}{Style.RESET_ALL}"
         return super().format(record)
