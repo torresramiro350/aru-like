@@ -24,7 +24,7 @@ class ColorFormatter(logging.Formatter):
         return super().format(record)
 
 
-def get_logger(name: str, level=logging.INFO) -> logging.Logger:
+def get_logger(name: str, level: int = logging.INFO) -> logging.Logger:
     """
     Create a logger with colored output.
     :param name: Name of the logger (typically __name__).
