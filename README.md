@@ -4,6 +4,7 @@
 
 - [ARU-Like](#aru-like)
   * [Intro](#intro)
+  * [Goal](#goal)
   * [Methodology](#methodology)
   * [Environment](#environment)
     + [Examples](#examples)
@@ -16,6 +17,11 @@
 
 Looking for flaring activity in the TeV sky. This primarily focus on data from
 wide-field-of-view experiments
+
+## Goal
+
+This aims to be a tool for the monitoring of the TeV gamma-ray sky with wide field-of-view
+experiments (more documentation to be added later).
 
 ## Methodology
 
