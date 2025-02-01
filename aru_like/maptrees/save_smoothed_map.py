@@ -121,7 +121,6 @@ def read_smoothed_map(
         outmaptree_metadata["stopmjd"] = iohd5["maptree"].attrs["stopmjd"]
         outmaptree_metadata["ntransits"] = iohd5["maptree"].attrs["ntransits"]
 
-        # TODO: test whether this opens the file in the expected manner
         for bin_id in iohd5["maptree"]["data"].keys():  # pyright: ignore
             outmaptree_map_data[bin_id] = collections.OrderedDict(  # pyright: ignore
                 {
