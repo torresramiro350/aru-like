@@ -69,7 +69,6 @@ def save_smoothed_map(
     with h5py.File(outdir / f"{output_maptree_name}_smoothed.hd5", "w") as iohd5:
         outmaptree = iohd5.create_group("maptree")
 
-        # TODO: test how the output hd5 file looks like
         outmaptree.attrs["nside"] = maptree_metadata["nside"]
         outmaptree.attrs["startmjd"] = maptree_metadata["startmjd"]
         outmaptree.attrs["stopmjd"] = maptree_metadata["stopmjd"]
