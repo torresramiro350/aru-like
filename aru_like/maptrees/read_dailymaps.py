@@ -9,9 +9,6 @@ from ..typing import MaptreeContainer, MaptreeMetadataContainer, ndarrf64
 
 logger = get_logger(__name__)
 
-# logging.config.fileConfig("logging.conf")
-# logger = logging.getLogger("ARUCatalog")
-
 
 def read_maptree_metadata_remote(dailymap_path: str) -> MaptreeMetadataContainer:
     """Load the metadata from a maptree and organize it into a dictionary. Use this
