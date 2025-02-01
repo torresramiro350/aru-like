@@ -191,12 +191,12 @@ def load_maptree(dailymap_path: Path, nworkers: int = 4) -> MaptreeContainer:
             pool.starmap(retrieve_skymap_per_bin, input_args_bkg)
         )
 
-        maptree_data: MaptreeContainer = collections.OrderedDict().fromkeys(
-            analysis_bins  # pyright: ignore
+    maptree_data: MaptreeContainer = collections.OrderedDict().fromkeys(
+        analysis_bins  # pyright: ignore
+    )
+    for bin_id in analysis_bins:
+        maptree_data[f"{bin_id}"] = collections.OrderedDict(
+            {"data": results_data[bin_id], "bkg": results_bkg[bin_id]}
         )
-        for bin_id in analysis_bins:
-            maptree_data[f"{bin_id}"] = collections.OrderedDict(
-                {"data": results_data[bin_id], "bkg": results_bkg[bin_id]}
-            )
 
-        return maptree_data
+    return maptree_data
