@@ -1,5 +1,6 @@
 from .types_catalog import (
     MaptreeContainer,
+    MaptreeMetadataContainer,
     SkyMapContainer,
     SkyMapList,
     UnmaskedMaptreeContainer,

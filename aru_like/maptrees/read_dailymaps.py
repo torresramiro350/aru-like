@@ -5,7 +5,7 @@ import healpy as hp
 import uproot as up
 
 from ..logging import get_logger
-from ..typing import MaptreeContainer, ndarrf64
+from ..typing import MaptreeContainer, MaptreeMetadataContainer, ndarrf64
 
 logger = get_logger(__name__)
 
@@ -13,9 +13,7 @@ logger = get_logger(__name__)
 # logger = logging.getLogger("ARUCatalog")
 
 
-def read_maptree_metadata_remote(
-    dailymap_path: str,
-) -> collections.OrderedDict[str, float]:
+def read_maptree_metadata_remote(dailymap_path: str) -> MaptreeMetadataContainer:
     """Load the metadata from a maptree and organize it into a dictionary. Use this
     function when dealing with remote xrootd file systems.
 
@@ -102,7 +100,7 @@ def load_maptree_remote(dailymap_path: str, nworkers: int = 4) -> MaptreeContain
         return maptree_data
 
 
-def read_maptree_metadata(dailymap_path: Path) -> collections.OrderedDict[str, float]:
+def read_maptree_metadata(dailymap_path: Path) -> MaptreeMetadataContainer:
     """Load the metadata from a maptree and organize it into a dictionary
 
     :param dailymap_path: Daily maptree in ROOT format

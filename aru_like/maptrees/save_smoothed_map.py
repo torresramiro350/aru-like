@@ -6,7 +6,12 @@ import healpy as hp
 from numpy.ma import MaskedArray
 
 from ..logging import get_logger
-from ..typing import MaptreeContainer, UnmaskedMaptreeContainer, ndarrbool
+from ..typing import (
+    MaptreeContainer,
+    MaptreeMetadataContainer,
+    UnmaskedMaptreeContainer,
+    ndarrbool,
+)
 
 logger = get_logger(__name__)
 
@@ -14,7 +19,7 @@ logger = get_logger(__name__)
 def save_smoothed_map(
     analysis_bins: list[str],
     output_maptree_name: str,
-    maptree_metadata: collections.OrderedDict[str, float],
+    maptree_metadata: MaptreeMetadataContainer,
     maptree_map_data: UnmaskedMaptreeContainer,
     experiment_fov_filter: ndarrbool,
     outdir: Path,
@@ -88,7 +93,7 @@ def save_smoothed_map(
 
 def read_smoothed_map(
     smoothed_map_filepath: Path,
-) -> tuple[collections.OrderedDict[str, float], MaptreeContainer]:
+) -> tuple[MaptreeMetadataContainer, MaptreeContainer]:
     """Load the smoothed maptree generated
 
     :param smoothed_map_filepath: Path to hd5 file with smoothed maps for data and bkg
