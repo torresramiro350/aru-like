@@ -1,6 +1,6 @@
 [project]
 authors = [
-  { name = "Torres Ramiro", email = "rtorrese@proton.me" },
+  { name = "Ramiro Torres-Escobedo", email = "rtorrese@proton.me" },
   { name = "Sergio Hernandez Cadena", email = "skerzot@gmail.com" },
 ]
 name = "aru-like"
