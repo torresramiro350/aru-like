@@ -16,7 +16,10 @@
 ## Intro
 
 Looking for flaring activity in the TeV sky. This primarily focus on data from
-wide-field-of-view experiments
+wide-field-of-view experiments. This work is based on the Fermi All-sky Variability
+Analaysis (FAVA). For more information on the analysis technique and/or results,
+please refer to the [1FAV](https://iopscience.iop.org/article/10.1088/0004-637X/771/1/57)
+and [2FAV](https://iopscience.iop.org/article/10.3847/1538-4357/aa8092) catalog papers.
 
 ## Goal
 
