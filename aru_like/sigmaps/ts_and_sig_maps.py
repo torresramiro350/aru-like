@@ -5,19 +5,18 @@ import healpy as hp
 import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
 import numpy as np
-from numpy.ma import MaskedArray
 from scipy.stats import chi2, norm, poisson
 
 from ..color_palette import gamma_color_map
 from ..logging import get_logger
-from ..typing import SkyMapContainer, ndarrbool, ndarrf64
+from ..typing import MaskedSkyMap, SkyMapContainer, ndarrbool, ndarrf64
 
 logger = get_logger(__name__)
 
 
 def get_loglike_map(
-    expected_obs_map: MaskedArray, short_term_map: ndarrf64, fov_mask: ndarrbool
-) -> tuple[MaskedArray, ...]:
+    expected_obs_map: MaskedSkyMap, short_term_map: ndarrf64, fov_mask: ndarrbool
+) -> tuple[MaskedSkyMap, ...]:
     """Compute the log likelihood map of the alternative and null hypothesis. The
     definition of the null and alternative hypothesis are as follows:
     * `null hypothesis` computes the likelihood of obtaining the short term
@@ -33,7 +32,7 @@ def get_loglike_map(
     :return: log likelihood map of the null and alternative hypothesis
     """
 
-    short_term_map_masked: MaskedArray = hp.ma(short_term_map)
+    short_term_map_masked: MaskedSkyMap = hp.ma(short_term_map)
     short_term_map_masked.mask = fov_mask
 
     null_hypothesis = np.log(poisson.pmf(short_term_map_masked, expected_obs_map))  # pyright: ignore
@@ -41,10 +40,10 @@ def get_loglike_map(
         poisson.pmf(short_term_map_masked, short_term_map_masked)
     )  # pyright: ignore
 
-    null_hypothesis: MaskedArray = hp.ma(null_hypothesis)
+    null_hypothesis: MaskedSkyMap = hp.ma(null_hypothesis)
     null_hypothesis.mask = fov_mask
 
-    alternative_hypothesis: MaskedArray = hp.ma(alternative_hypothesis)
+    alternative_hypothesis: MaskedSkyMap = hp.ma(alternative_hypothesis)
     alternative_hypothesis.mask = fov_mask
 
     return null_hypothesis, alternative_hypothesis
@@ -55,7 +54,7 @@ def get_ts_map(
     alt_hyp_maps: SkyMapContainer,
     analysis_bins: list[str],
     fov_mask: ndarrbool,
-) -> MaskedArray:
+) -> MaskedSkyMap:
     """Compute the log-likelihood ratio test otherwise known as test statistic map (ts).
     We use the TS as a way to distinguish between two hypotheses and determine whether the
     observed counts come from constant emission or from constant emission plus any flaring
@@ -95,7 +94,7 @@ def get_ts_map(
     alt_hyp_tot.mask = fov_mask
     null_hyp_tot.mask = fov_mask
 
-    llratio: MaskedArray = -2 * (null_hyp_tot - alt_hyp_tot)  # pyright: ignore[reportUnknownVariableType]
+    llratio: MaskedSkyMap = -2 * (null_hyp_tot - alt_hyp_tot)  # pyright: ignore[reportUnknownVariableType]
     llratio = hp.ma(llratio)  # pyright: ignore[reportUnknownVariableType,reportUnknownMemberType]
     llratio.mask = fov_mask
 
@@ -103,12 +102,12 @@ def get_ts_map(
 
 
 def get_significance_map(
-    llratio: MaskedArray,
+    llratio: MaskedSkyMap,
     mask: ndarrbool,
     ndof_eff: int = 22,
     low_ts_threshold: float = 110,
     high_threshold: float = 1200,
-) -> MaskedArray:
+) -> MaskedSkyMap:
     """Compute the significance map from the log-likelihood ratio map. Depending on the
     TS value, the significance is computed differently. This is the result of very large
     TS values which can yield an infinite value for the significance (which is unreal).
@@ -160,7 +159,7 @@ def get_significance_map(
 
 
 def save_processed_map(
-    processed_map: MaskedArray,
+    processed_map: MaskedSkyMap,
     map_label: str,
     maptree_metadata: collections.OrderedDict[str, float],
     output_file_path: Path,
@@ -249,7 +248,7 @@ def save_processed_map(
 
 
 def display_ts_dist(
-    ts_map: MaskedArray,
+    ts_map: MaskedSkyMap,
     outdir: Path,
     outname: str,
     dof: int = 1,
@@ -322,7 +321,7 @@ def display_ts_dist(
 
 
 def display_ts_map(
-    ts_map: MaskedArray,
+    ts_map: MaskedSkyMap,
     outname: str,
     outdir: Path,
     fov_filter: ndarrbool,
@@ -362,7 +361,7 @@ def display_ts_map(
     fig.savefig(outdir / f"{outname}_2d.png", dpi=300)
 
 
-def display_sig_dist(sig_map: MaskedArray, outdir: Path, outname: str) -> None:
+def display_sig_dist(sig_map: MaskedSkyMap, outdir: Path, outname: str) -> None:
     """Plot the TS distribution for all sky and save the figure with a desired path
 
     :param ts_map: TS skymap for the sky within the fov of the experiment
@@ -394,7 +393,7 @@ def display_sig_dist(sig_map: MaskedArray, outdir: Path, outname: str) -> None:
 
 
 def display_sig_map(
-    sig_map: MaskedArray,
+    sig_map: MaskedSkyMap,
     outname: str,
     outdir: Path,
     fov_filter: ndarrbool,
@@ -465,7 +464,7 @@ def display_sig_source(
     # to ensure the same convention.
     lon = (ra - 360.0) if ra > 180.0 else ra
     sigmap = hp.read_map(sig_map_file, field=0)
-    sigmap: MaskedArray = hp.ma(sigmap)
+    sigmap: MaskedSkyMap = hp.ma(sigmap)
     sigmap.mask = fov_filter
 
     lonra: list[float] = [lon - 5.0, lon + 5.0]

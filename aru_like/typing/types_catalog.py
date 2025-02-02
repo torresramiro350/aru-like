@@ -4,6 +4,7 @@ import numpy as np
 from numpy.ma import MaskedArray
 from numpy.typing import NDArray
 
+type MaskedSkyMap = MaskedArray[np.float64, np.bool_]
 type ndarrf64 = NDArray[np.float64]
 type ndarri64 = NDArray[np.int64]
 type ndarrbool = NDArray[np.bool_]
