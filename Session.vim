@@ -24,6 +24,7 @@ badd +4 ~/Documents/HAWC/HAWC-analysis/aru-like/aru_like/logging/aru_logger.py
 badd +8 ~/Documents/HAWC/HAWC-analysis/aru-like/pyrightconfig.json
 badd +7 ~/Documents/HAWC/HAWC-analysis/aru-like/aru_like/typing/types_catalog.py
 badd +3 aru_like/typing/__init__.py
+badd +2 .gitignore
 argglobal
 %argdel
 set stal=2
@@ -248,11 +249,11 @@ keepjumps 5
 normal! 0
 wincmd w
 argglobal
-if bufexists(fnamemodify("aru_like/typing/__init__.py", ":p")) | buffer aru_like/typing/__init__.py | else | edit aru_like/typing/__init__.py | endif
+if bufexists(fnamemodify(".gitignore", ":p")) | buffer .gitignore | else | edit .gitignore | endif
 if &buftype ==# 'terminal'
-  silent file aru_like/typing/__init__.py
+  silent file .gitignore
 endif
-balt ~/Documents/HAWC/HAWC-analysis/aru-like/aru_like/typing/types_catalog.py
+balt aru_like/typing/__init__.py
 setlocal fdm=manual
 setlocal fde=0
 setlocal fmr={{{,}}}
@@ -262,14 +263,13 @@ setlocal fml=1
 setlocal fdn=20
 setlocal fen
 silent! normal! zE
-1,11fold
 let &fdl = &fdl
-let s:l = 3 - ((2 * winheight(0) + 20) / 41)
+let s:l = 2 - ((1 * winheight(0) + 21) / 42)
 if s:l < 1 | let s:l = 1 | endif
 keepjumps exe s:l
 normal! zt
-keepjumps 3
-normal! 0
+keepjumps 2
+normal! 011|
 wincmd w
 2wincmd w
 exe 'vert 1resize ' . ((&columns * 107 + 107) / 215)
