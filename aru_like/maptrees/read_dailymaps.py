@@ -5,17 +5,12 @@ import healpy as hp
 import uproot as up
 
 from ..logging import get_logger
-from ..typing import MaptreeContainer, ndarrf64
+from ..typing import MaptreeContainer, MaptreeMetadataContainer, ndarrf64
 
 logger = get_logger(__name__)
 
-# logging.config.fileConfig("logging.conf")
-# logger = logging.getLogger("ARUCatalog")
 
-
-def read_maptree_metadata_remote(
-    dailymap_path: str,
-) -> collections.OrderedDict[str, float]:
+def read_maptree_metadata_remote(dailymap_path: str) -> MaptreeMetadataContainer:
     """Load the metadata from a maptree and organize it into a dictionary. Use this
     function when dealing with remote xrootd file systems.
 
@@ -102,7 +97,7 @@ def load_maptree_remote(dailymap_path: str, nworkers: int = 4) -> MaptreeContain
         return maptree_data
 
 
-def read_maptree_metadata(dailymap_path: Path) -> collections.OrderedDict[str, float]:
+def read_maptree_metadata(dailymap_path: Path) -> MaptreeMetadataContainer:
     """Load the metadata from a maptree and organize it into a dictionary
 
     :param dailymap_path: Daily maptree in ROOT format
@@ -193,12 +188,12 @@ def load_maptree(dailymap_path: Path, nworkers: int = 4) -> MaptreeContainer:
             pool.starmap(retrieve_skymap_per_bin, input_args_bkg)
         )
 
-        maptree_data: MaptreeContainer = collections.OrderedDict().fromkeys(
-            analysis_bins  # pyright: ignore
+    maptree_data: MaptreeContainer = collections.OrderedDict().fromkeys(
+        analysis_bins  # pyright: ignore
+    )
+    for bin_id in analysis_bins:
+        maptree_data[f"{bin_id}"] = collections.OrderedDict(
+            {"data": results_data[bin_id], "bkg": results_bkg[bin_id]}
         )
-        for bin_id in analysis_bins:
-            maptree_data[f"{bin_id}"] = collections.OrderedDict(
-                {"data": results_data[bin_id], "bkg": results_bkg[bin_id]}
-            )
 
-        return maptree_data
+    return maptree_data
