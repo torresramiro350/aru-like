@@ -4,7 +4,6 @@ from pathlib import Path
 import healpy as hp
 import numpy as np
 import typer
-from numpy.ma import MaskedArray
 from tqdm import tqdm
 from typing_extensions import Annotated
 
@@ -17,14 +16,14 @@ from aru_like.sigmaps import (
     get_ts_map,
     save_processed_map,
 )
-from aru_like.typing import SkyMapContainer, ndarrbool
+from aru_like.typing import MaskedSkyMap, SkyMapContainer, ndarrbool
 
 logger = get_logger(__name__)
 
 app = typer.Typer(help="Generate the TS and significance sky maps")
 
 
-def display_power_spectrum(input_map: MaskedArray, outdir: Path) -> None:
+def display_power_spectrum(input_map: MaskedSkyMap, outdir: Path) -> None:
     import healpy as hp
     import matplotlib.pyplot as plt
 
@@ -44,7 +43,7 @@ def display_power_spectrum(input_map: MaskedArray, outdir: Path) -> None:
     fig.savefig(outdir / "angularpowerspectrum.png", dpi=300)
 
 
-def display_sig_dist(sig_map: MaskedArray, outdir: Path, outname: str) -> None:
+def display_sig_dist(sig_map: MaskedSkyMap, outdir: Path, outname: str) -> None:
     """Plot the TS distribution for all sky and save the figure with a desired path
 
     :param ts_map: TS skymap for the sky within the fov of the experiment
@@ -76,7 +75,7 @@ def display_sig_dist(sig_map: MaskedArray, outdir: Path, outname: str) -> None:
 
 
 def display_ts_dist(
-    ts_map: MaskedArray,
+    ts_map: MaskedSkyMap,
     outdir: Path,
     outname: str,
     dof: int = 1,
@@ -149,7 +148,7 @@ def display_ts_dist(
 
 
 def display_ts_map(
-    ts_map: MaskedArray,
+    ts_map: MaskedSkyMap,
     outname: str,
     outdir: Path,
     fov_filter: ndarrbool,
@@ -190,7 +189,7 @@ def display_ts_map(
 
 
 def display_sig_map(
-    sig_map: MaskedArray,
+    sig_map: MaskedSkyMap,
     outname: str,
     outdir: Path,
     fov_filter: ndarrbool,
