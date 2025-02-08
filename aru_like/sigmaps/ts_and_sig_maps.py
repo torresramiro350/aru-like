@@ -128,14 +128,14 @@ def get_significance_map(
 
     # low_ts_pixels = np.where(llratio.filled() <= low_ts_threshold)[0]
 
-    low_ts_regime = llratio.filled() <= low_ts_threshold
-    mid_ts_regime = (llratio.filled() > low_ts_threshold) & (
+    low_ts_regime: ndarrbool = llratio.filled() <= low_ts_threshold
+    mid_ts_regime: ndarrbool = (llratio.filled() > low_ts_threshold) & (
         llratio.filled() <= high_threshold
     )
-    high_ts_regime = llratio.filled() > high_threshold
+    high_ts_regime: ndarrbool = llratio.filled() > high_threshold
 
     # let's get an array to fill the values
-    significance = np.zeros_like(llratio)
+    significance: ndarrf64 = np.zeros_like(llratio)
 
     # the low regime is more straightforward as the previous approach,
     # we just take the original approach
@@ -152,10 +152,10 @@ def get_significance_map(
     # for very high ts values, we simply take the sqrt of the llratio
     significance[high_ts_regime] = 0.968 * np.sqrt(llratio.filled()[high_ts_regime])
 
-    significance = hp.ma(significance)
+    significance_masked: MaskedSkyMap = hp.ma(significance)
     significance.mask = mask
 
-    return significance
+    return significance_masked
 
 
 def save_processed_map(
