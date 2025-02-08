@@ -1,9 +1,8 @@
 import healpy as hp
 from numpy import arange
-from numpy.ma import MaskedArray
 
 from ..logging import get_logger
-from ..typing import ndarrbool, ndarrf64, ndarri64
+from ..typing import MaskedSkyMap, ndarrbool, ndarrf64, ndarri64
 
 logger = get_logger(__name__)
 
@@ -43,7 +42,7 @@ def get_fov_filter(min_dec_range: float, max_dec_range: float, nside: int) -> nd
 
 def get_exp_counts_map(
     ltdata: ndarri64, ltbkg: ndarrf64, stbkg: ndarrf64, fov_mask: ndarrbool
-) -> MaskedArray:
+) -> MaskedSkyMap:
     """compute the expected counts map using the ratio of the short term and long term
     background maps as the scaling factor. The array accepts a filter so only the pixels
     that coincide with the field of view of the experiment are considered. Any other pixels
@@ -58,17 +57,17 @@ def get_exp_counts_map(
 
     # logger.info("Computing the expected counts map")
 
-    ltdata_masked: MaskedArray = hp.ma(ltdata)
+    ltdata_masked: MaskedSkyMap = hp.ma(ltdata)
     ltdata_masked.mask = fov_mask
 
-    ltbkg_masked: MaskedArray = hp.ma(ltbkg)
+    ltbkg_masked: MaskedSkyMap = hp.ma(ltbkg)
     ltbkg_masked.mask = fov_mask
 
-    stbkg_masked: MaskedArray = hp.ma(stbkg)
+    stbkg_masked: MaskedSkyMap = hp.ma(stbkg)
     stbkg_masked.mask = fov_mask
 
     expcount = (ltdata_masked * stbkg_masked) / ltbkg_masked  # pyright: ignore
-    expcount: MaskedArray = hp.ma(expcount)
+    expcount: MaskedSkyMap = hp.ma(expcount)
     expcount.mask = fov_mask
 
     return expcount
