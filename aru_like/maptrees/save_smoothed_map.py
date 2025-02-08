@@ -3,12 +3,12 @@ from pathlib import Path
 
 import h5py
 import healpy as hp
-from numpy.ma import MaskedArray
 
 from ..logging import get_logger
 from ..typing import (
     MaptreeContainer,
     MaptreeMetadataContainer,
+    MaskedSkyMap,
     UnmaskedMaptreeContainer,
     ndarrbool,
 )
@@ -81,9 +81,9 @@ def save_smoothed_map(
             analysis_bins, total=len(analysis_bins), desc=" Writing analysis bins"
         ):
             # mask the arrays to avoid pixels that are outside of the fov of the experiment
-            data_map: MaskedArray = hp.ma(maptree_map_data[bin_id]["data"])
+            data_map: MaskedSkyMap = hp.ma(maptree_map_data[bin_id]["data"])
             data_map.mask = experiment_fov_filter
-            bkg_map: MaskedArray = hp.ma(maptree_map_data[bin_id]["bkg"])
+            bkg_map: MaskedSkyMap = hp.ma(maptree_map_data[bin_id]["bkg"])
             bkg_map.mask = experiment_fov_filter
 
             outdata.create_dataset(bin_id, data=data_map, compression="gzip")
