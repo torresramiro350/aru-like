@@ -6,7 +6,7 @@ import numpy as np
 import uproot as up
 
 # from ..typing.types_catalog import ndarrbool, ndarrf64, ndarri64
-from ..typing import ndarrbool, ndarrf64, ndarri64
+from ..typing import PsfContainer, ndarrbool, ndarrf64, ndarri64
 
 
 def get_declination_bin(
@@ -60,7 +60,7 @@ def compute_quantile_from_hist(
 
     from scipy.interpolate import interp1d
 
-    pdf = psf_hist.values() / psf_hist.values().sum()
+    pdf: ndarrf64 = psf_hist.values() / psf_hist.values().sum()
     ecdf = np.cumsum(pdf, dtype=np.float64)  # empirical CDF
 
     # let's make an interpolating function so that we can get closer (more accurate)
@@ -79,10 +79,7 @@ def get_psf_containment_radii(
     response_file: Path,
     containment_radii_level: float = 0.68,
     source_declination: float | None = None,
-) -> (
-    collections.OrderedDict[tuple[int, str], float]
-    | collections.OrderedDict[str, float]
-):
+) -> PsfContainer:
     """Load the information from a maptree and organize it into a dictionary
 
     :param response_file: Path to the response file in ROOT format
@@ -108,13 +105,13 @@ def get_psf_containment_radii(
 
         lower_edges: ndarrf64 = ioresponse["DecBins/lowerEdge"].array(library="np")  # pyright: ignore
 
+        # read the PSF for different declination bins
+        response_data: PsfContainer = collections.OrderedDict()
         if source_declination is not None:
             # look for the crab
             # we won't read the whole declination bins since the PSF is the same for
             # all declinations for LHAASO
-            response_data_single_dec_bin: collections.OrderedDict[str, float] = (
-                collections.OrderedDict()
-            )
+            # response_data = collections.OrderedDict()
             dec_bin = np.searchsorted(lower_edges, source_declination, side="right") - 1
             for bin_id in analysis_bins:
                 bin_name = str(bin_id).zfill(2) if _is_numeric_name else bin_id
@@ -124,18 +121,15 @@ def get_psf_containment_radii(
                     f"dec_{dec_bin_name}/nh_{bin_name}/PSF_dec{dec_bin}_nh{bin_id}"
                 ].to_boost()  # type: ignore
 
-                response_data_single_dec_bin[bin_id] = compute_quantile_from_hist(
+                response_data[bin_id] = compute_quantile_from_hist(
                     psf_hist, containment_radii_level=containment_radii_level
                 )
 
-            return response_data_single_dec_bin
+            return response_data
+
+        # response_data: collections.OrderedDict[tuple[int, str], float] = (
 
         # HAWC data format
-        # read the PSF for different declination bins
-        response_data: collections.OrderedDict[tuple[int, str], float] = (
-            collections.OrderedDict()
-        )
-
         for dec_bin, _ in enumerate(lower_edges):
             for bin_id in analysis_bins:
                 bin_name = str(bin_id).zfill(2) if _is_numeric_name else bin_id
