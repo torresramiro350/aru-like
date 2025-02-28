@@ -6,7 +6,7 @@ import numpy as np
 import uproot as up
 
 # from ..typing.types_catalog import ndarrbool, ndarrf64, ndarri64
-from ..typing import PsfContainer, ndarrbool, ndarrf64, ndarri64
+from ..typing import PsfContainmentContainer, ndarrbool, ndarrf64, ndarri64
 
 
 def get_declination_bin(
@@ -79,7 +79,7 @@ def get_psf_containment_radii(
     response_file: Path,
     containment_radii_level: float = 0.68,
     source_declination: float | None = None,
-) -> PsfContainer:
+) -> PsfContainmentContainer:
     """Load the information from a maptree and organize it into a dictionary
 
     :param response_file: Path to the response file in ROOT format
@@ -106,7 +106,7 @@ def get_psf_containment_radii(
         lower_edges: ndarrf64 = ioresponse["DecBins/lowerEdge"].array(library="np")  # pyright: ignore
 
         # read the PSF for different declination bins
-        response_data: PsfContainer = collections.OrderedDict()
+        response_data: PsfContainmentContainer = collections.OrderedDict()
         if source_declination is not None:
             # look for the crab
             # we won't read the whole declination bins since the PSF is the same for
@@ -135,7 +135,7 @@ def get_psf_containment_radii(
                 bin_name = str(bin_id).zfill(2) if _is_numeric_name else bin_id
                 dec_bin_name = str(dec_bin).zfill(2)
 
-                psf_hist = ioresponse[
+                psf_hist: bh.Histogram = ioresponse[
                     f"dec_{dec_bin_name}/nh_{bin_name}/PSF_dec{dec_bin}_nh{bin_id}"
                 ].to_boost()  # pyright: ignore
 
