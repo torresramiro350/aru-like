@@ -162,7 +162,7 @@ def retrieve_skymap_per_bin(
 def load_maptree(dailymap_path: Path, nworkers: int = 4) -> MaptreeContainer:
     """Load the information from a maptree and organize it into a dictionary
 
-    :param dailymap_path: Daily maptree in ROOT format
+    :param dailymap_path: Maptree for short period observation in ROOT format
     :param nworkers: Number of workers to use for multiprocessing
     :return: dictionary of binned data (both for data and bkg)
     """
