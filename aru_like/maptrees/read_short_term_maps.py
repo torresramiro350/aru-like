@@ -10,6 +10,8 @@ from ..typing import MaptreeContainer, MaptreeMetadataContainer, ndarrf64
 logger = get_logger(__name__)
 
 
+# TODO: rework the loading of loading the remote data so that the code becomes a
+# bit more concise
 def read_maptree_metadata_remote(dailymap_path: str) -> MaptreeMetadataContainer:
     """Load the metadata from a maptree and organize it into a dictionary. Use this
     function when dealing with remote xrootd file systems.
@@ -63,13 +65,12 @@ def load_maptree_remote(dailymap_path: str, nworkers: int = 4) -> MaptreeContain
 
     from tqdm import tqdm
 
-    # up.open(dailymap_path, handler=up.MemmapSource) as iomaptree,  # pyright: ignore
-    with up.open(  # pyright: ignore
+    with up.open(  # pyright: ignore[reportGeneralTypeIssues]
         dailymap_path, xrootd_handler=up.MultithreadedXRootDSource, num_workers=nworkers
     ) as iomaptree:
         logger.info("Reading the maptree data")
         analysis_bins: list[str] = (
-            iomaptree["BinInfo/name"].array(library="np").astype(str).tolist()  # type: ignore
+            iomaptree["BinInfo/name"].array(library="np").astype(str).tolist()  # pyright: ignore[reportAttributeAccessIssue]
         )
 
         bin_name = str(analysis_bins[0]).zfill(2)
@@ -80,7 +81,7 @@ def load_maptree_remote(dailymap_path: str, nworkers: int = 4) -> MaptreeContain
             analysis_bin_names = analysis_bins
 
         maptree_data: MaptreeContainer = collections.OrderedDict().fromkeys(
-            analysis_bins  # pyright: ignore
+            analysis_bins  # pyright: ignore[reportAssignmentType]
         )
         for k, bin_id in tqdm(
             enumerate(analysis_bin_names),
@@ -89,8 +90,8 @@ def load_maptree_remote(dailymap_path: str, nworkers: int = 4) -> MaptreeContain
         ):
             maptree_data[f"{analysis_bins[k]}"] = collections.OrderedDict(
                 {
-                    "data": iomaptree[f"nHit{bin_id}/data/count"].array(library="np"),
-                    "bkg": iomaptree[f"nHit{bin_id}/bkg/count"].array(library="np"),
+                    "data": iomaptree[f"nHit{bin_id}/data/count"].array(library="np"),  # pyright: ignore[reportAttributeAccessIssue]
+                    "bkg": iomaptree[f"nHit{bin_id}/bkg/count"].array(library="np"),  # pyright: ignore[reportAttributeAccessIssue]
                 }
             )
 

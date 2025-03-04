@@ -1,4 +1,4 @@
-from .read_dailymaps import (
+from .read_short_term_maps import (
     load_maptree,
     load_maptree_remote,
     read_maptree_metadata,
