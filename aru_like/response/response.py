@@ -7,24 +7,29 @@ import numpy as np
 import uproot as up
 
 # from ..typing.types_catalog import ndarrbool, ndarrf64, ndarri64
-from ..typing import PsfContainmentContainer, ndarrbool, ndarrf64, ndarri64
+from ..typing import MaskedSkyMap, PsfContainmentContainer, ndarrbool, ndarrf64
 
 
 def _get_declination_bin(
     lower_edges: ndarrf64, declination: ndarrf64, fov_filter: ndarrbool
-) -> ndarri64:
+) -> MaskedSkyMap:
     """Get the declination bin for a given pixel declination
 
     :param declination: declination(s) of the pixel
     :return: declination bin(s)
     """
     declination_bins_for_all_pixels = (
-        np.searchsorted(lower_edges, declination[~fov_filter], side="left") - 1
+        np.searchsorted(lower_edges, declination, side="left") - 1
     )
 
     declination_bins_for_all_pixels[declination_bins_for_all_pixels < 0] = 0
 
-    return declination_bins_for_all_pixels
+    declination_bins_within_field_of_view: MaskedSkyMap = hp.ma(
+        declination_bins_for_all_pixels
+    )
+    declination_bins_within_field_of_view.mask = fov_filter
+
+    return declination_bins_within_field_of_view
 
 
 def _compute_quantile_from_hist(
