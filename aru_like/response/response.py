@@ -2,6 +2,7 @@ import collections
 from pathlib import Path
 
 import boost_histogram as bh
+import healpy as hp
 import numpy as np
 import uproot as up
 
@@ -9,19 +10,14 @@ import uproot as up
 from ..typing import PsfContainmentContainer, ndarrbool, ndarrf64, ndarri64
 
 
-def get_declination_bin(
-    response_file: Path, declination: ndarrf64, fov_filter: ndarrbool
-) -> ndarri64 | int:
+def _get_declination_bin(
+    lower_edges: ndarrf64, declination: ndarrf64, fov_filter: ndarrbool
+) -> ndarri64:
     """Get the declination bin for a given pixel declination
 
     :param declination: declination(s) of the pixel
     :return: declination bin(s)
     """
-    with up.open(response_file, handler=up.MemmapSource) as ioresponse:  # pyright: ignore
-        lower_edges: ndarrf64 = ioresponse["DecBins/lowerEdge"].array(library="np")  # pyright: ignore
-        # upper_edges: ndarrf64 = ioresponse["DecBins/upperEdge"].array(library="np")  # pyright: ignore
-
-    # NOTE: this assumes that the declination bins are sorted in increasing order
     declination_bins_for_all_pixels = (
         np.searchsorted(lower_edges, declination[~fov_filter], side="left") - 1
     )
@@ -77,6 +73,8 @@ def compute_quantile_from_hist(
 
 def get_psf_containment_radii(
     response_file: Path,
+    fov_filter: ndarrbool,
+    nside: int = 1024,
     containment_radii_level: float = 0.68,
     source_declination: float | None = None,
 ) -> PsfContainmentContainer:
@@ -121,8 +119,10 @@ def get_psf_containment_radii(
                     f"dec_{dec_bin_name}/nh_{bin_name}/PSF_dec{dec_bin}_nh{bin_id}"
                 ].to_boost()
 
+                # NOTE: generate an array assuming for each analysis bin the same
+                # psf containment radius
                 response_data[bin_id] = np.full(
-                    lower_edges.size,
+                    hp.nside2npix(nside),
                     compute_quantile_from_hist(
                         psf_hist, containment_radii_level=containment_radii_level
                     ),
@@ -132,6 +132,13 @@ def get_psf_containment_radii(
             return response_data
 
         # HAWC data format
+        # get declinations for all pixels in the sky
+        _, all_sky_decs = hp.pix2ang(
+            nside, np.arange(hp.nside2npix(nside)), lonlat=True
+        )
+        all_sky_declination = _get_declination_bin(
+            lower_edges, all_sky_decs, fov_filter
+        )
         for bin_id in analysis_bins:
             decbins_containment: ndarrf64 = np.zeros_like(lower_edges, dtype=np.float64)
             for dec_bin, _ in enumerate(lower_edges):
@@ -148,6 +155,11 @@ def get_psf_containment_radii(
                 decbins_containment[dec_bin] = compute_quantile_from_hist(
                     psf_hist, containment_radii_level=containment_radii_level
                 )
-            response_data[bin_id] = decbins_containment
+            response_data[bin_id] = np.array(
+                [
+                    decbins_containment[sky_dec_bin]
+                    for sky_dec_bin in all_sky_declination
+                ]
+            )
 
         return response_data
