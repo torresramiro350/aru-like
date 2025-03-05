@@ -78,12 +78,17 @@ def get_psf_containment_radii(
     containment_radii_level: float = 0.68,
     source_declination: float | None = None,
 ) -> PsfContainmentContainer:
-    """Load the information from a maptree and organize it into a dictionary
+    """Load the information from the experiment's response function and find
+    the corresponding containment for all pixels within the field of view of the
+    experiment.
 
     :param response_file: Path to the response file in ROOT format
-    :param source_declination: Declination of the source, if provided will return
-    a single dec bin, otherwise it will store all dec bins
-    :return: dictionary of binned data by declination and nHit analysis bin
+    :param fov_filter: specify the field of view of the experiment
+    :param nside: HEALPix nside of maps
+    :param containment_radii_level: containment for a given confidence level, defaults to 0.68
+    :param source_declination: if provided, the same containment level is assumed for
+    all sky for a given analysis bin id
+    :return: PSF containment radii of a given confidence level for all pixels in the sky.
     """
 
     _is_numeric_name: bool = False
