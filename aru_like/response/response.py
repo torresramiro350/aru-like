@@ -27,7 +27,7 @@ def _get_declination_bin(
     return declination_bins_for_all_pixels
 
 
-def compute_quantile_from_hist(
+def _compute_quantile_from_hist(
     psf_hist: bh.Histogram, containment_radii_level: float = 0.68
 ) -> float:
     """Compute the PSF containment for the desired containment level using the empirical
@@ -123,7 +123,7 @@ def get_psf_containment_radii(
                 # psf containment radius
                 response_data[bin_id] = np.full(
                     hp.nside2npix(nside),
-                    compute_quantile_from_hist(
+                    _compute_quantile_from_hist(
                         psf_hist, containment_radii_level=containment_radii_level
                     ),
                     dtype=np.float64,
@@ -152,7 +152,7 @@ def get_psf_containment_radii(
                 # response_data[(dec_bin, bin_id)] = compute_quantile_from_hist(
                 #     psf_hist, containment_radii_level=containment_radii_level
                 # )
-                decbins_containment[dec_bin] = compute_quantile_from_hist(
+                decbins_containment[dec_bin] = _compute_quantile_from_hist(
                     psf_hist, containment_radii_level=containment_radii_level
                 )
             response_data[bin_id] = np.array(
