@@ -7,7 +7,7 @@ import numpy as np
 import uproot as up
 
 # from ..typing.types_catalog import ndarrbool, ndarrf64, ndarri64
-from ..typing import PsfContainmentContainer, ndarrbool, ndarrf64, ndarri64
+from ..typing import PsfContainmentContainer, ndarrf64, ndarri64
 
 
 def _get_declination_bin(lower_edges: ndarrf64, declination: ndarrf64) -> ndarri64:
@@ -71,7 +71,6 @@ def _compute_quantile_from_hist(
 
 def get_psf_containment_radii(
     response_file: Path,
-    fov_filter: ndarrbool,
     nside: int = 1024,
     containment_radii_level: float = 0.68,
     source_declination: float | None = None,
@@ -81,7 +80,6 @@ def get_psf_containment_radii(
     experiment.
 
     :param response_file: Path to the response file in ROOT format
-    :param fov_filter: specify the field of view of the experiment
     :param nside: HEALPix nside of maps
     :param containment_radii_level: containment for a given confidence level, defaults to 0.68
     :param source_declination: if provided, the same containment level is assumed for
