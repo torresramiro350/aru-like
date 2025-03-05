@@ -10,9 +10,7 @@ import uproot as up
 from ..typing import PsfContainmentContainer, ndarrbool, ndarrf64, ndarri64
 
 
-def _get_declination_bin(
-    lower_edges: ndarrf64, declination: ndarrf64, fov_filter: ndarrbool
-) -> ndarri64:
+def _get_declination_bin(lower_edges: ndarrf64, declination: ndarrf64) -> ndarri64:
     """Get the declination bin for a given pixel declination
 
     :param declination: declination(s) of the pixel
