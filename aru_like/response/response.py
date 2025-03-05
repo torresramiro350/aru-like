@@ -139,9 +139,7 @@ def get_psf_containment_radii(
         _, all_sky_decs = hp.pix2ang(
             nside, np.arange(hp.nside2npix(nside)), lonlat=True
         )
-        all_sky_declination = _get_declination_bin(
-            lower_edges, all_sky_decs, fov_filter
-        )
+        all_sky_declination = _get_declination_bin(lower_edges, all_sky_decs)
         for bin_id in analysis_bins:
             decbins_containment: ndarrf64 = np.zeros_like(lower_edges, dtype=np.float64)
             for dec_bin, _ in enumerate(lower_edges):
