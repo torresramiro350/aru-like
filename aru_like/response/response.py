@@ -95,7 +95,7 @@ def get_psf_containment_radii(
         # both cases to make the reading of the response file more general
         if ioresponse.get("AnalysisBins/id", None) is not None:
             analysis_bins: list[str] = (
-                ioresponse["AnalysisBins/id"].array(library="np").astype(str).tolist()  # pyright: ignore
+                ioresponse["AnalysisBins/id"].array(library="np").astype(str).tolist()
             )
             _is_numeric_name = True
         else:
@@ -103,7 +103,7 @@ def get_psf_containment_radii(
                 ioresponse["AnalysisBins/name"].array(library="np").astype(str).tolist()  # pyright: ignore
             )
 
-        lower_edges: ndarrf64 = ioresponse["DecBins/lowerEdge"].array(library="np")  # pyright: ignore
+        lower_edges: ndarrf64 = ioresponse["DecBins/lowerEdge"].array(library="np")
 
         # read the PSF for different declination bins
         response_data: PsfContainmentContainer = collections.OrderedDict()
@@ -119,27 +119,35 @@ def get_psf_containment_radii(
 
                 psf_hist: bh.Histogram = ioresponse[
                     f"dec_{dec_bin_name}/nh_{bin_name}/PSF_dec{dec_bin}_nh{bin_id}"
-                ].to_boost()  # type: ignore
+                ].to_boost()
 
-                response_data[bin_id] = compute_quantile_from_hist(
-                    psf_hist, containment_radii_level=containment_radii_level
+                response_data[bin_id] = np.full(
+                    lower_edges.size,
+                    compute_quantile_from_hist(
+                        psf_hist, containment_radii_level=containment_radii_level
+                    ),
+                    dtype=np.float64,
                 )
 
             return response_data
 
-        # response_data: collections.OrderedDict[tuple[int, str], float] = (
-
         # HAWC data format
-        for dec_bin, _ in enumerate(lower_edges):
-            for bin_id in analysis_bins:
+        for bin_id in analysis_bins:
+            decbins_containment: ndarrf64 = np.zeros_like(lower_edges, dtype=np.float64)
+            for dec_bin, _ in enumerate(lower_edges):
                 bin_name = str(bin_id).zfill(2) if _is_numeric_name else bin_id
                 dec_bin_name = str(dec_bin).zfill(2)
 
-                psf_hist: bh.Histogram = ioresponse[
+                psf_hist = ioresponse[
                     f"dec_{dec_bin_name}/nh_{bin_name}/PSF_dec{dec_bin}_nh{bin_id}"
-                ].to_boost()  # pyright: ignore
+                ].to_boost()
 
-                response_data[(dec_bin, bin_id)] = compute_quantile_from_hist(
+                # response_data[(dec_bin, bin_id)] = compute_quantile_from_hist(
+                #     psf_hist, containment_radii_level=containment_radii_level
+                # )
+                decbins_containment[dec_bin] = compute_quantile_from_hist(
                     psf_hist, containment_radii_level=containment_radii_level
                 )
+            response_data[bin_id] = decbins_containment
+
         return response_data
