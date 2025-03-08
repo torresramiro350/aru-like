@@ -9,7 +9,7 @@ from ..typing import ndarrbool, ndarrf64, ndarri64
 logger = get_logger(__name__)
 
 
-def get_all_sky_pos_vecs(nside: int) -> ndarrf64:
+def _get_all_sky_pos_vecs(nside: int) -> ndarrf64:
     """Get cartesian vectors for all pixels for a given HEALPix nside
 
     :param nside: HEALPix nside (specifies the number of pixels)
@@ -161,8 +161,6 @@ def process_subset_map(
 def smooth_map(
     nside: int,
     original_map: ndarrf64 | ndarri64,
-    pixel_map: ndarri64,
-    position_vecs: ndarrf64,
     psf_containment_radii: ndarrf64,
     experiment_fov_filter: ndarrbool,
 ) -> ndarrf64 | ndarri64:
@@ -193,6 +191,10 @@ def smooth_map(
     """
 
     import multiprocessing as mp
+
+    position_vecs = _get_all_sky_pos_vecs(nside)
+    pixel_map = np.arange(hp.nside2npix(nside))
+    # psf_containment_radii = get_psf_containment_radii(nside)
 
     nsplit = 4  # number of processes (since nside is only allowed to be multiples of 4)
     subsets = np.array_split(pixel_map, nsplit)
