@@ -149,7 +149,7 @@ def get_psf_containment_radii(
                 bin_name = str(bin_id).zfill(2) if _is_numeric_name else bin_id
                 dec_bin_name = str(dec_bin).zfill(2)
 
-                psf_hist = ioresponse[
+                psf_hist: bh.Histogram = ioresponse[
                     f"dec_{dec_bin_name}/nh_{bin_name}/PSF_dec{dec_bin}_nh{bin_id}"
                 ].to_boost()
 
