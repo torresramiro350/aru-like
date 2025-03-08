@@ -73,16 +73,16 @@ def main(
         logger.info("Reading local maptree")
         maptree_metadata = read_maptree_metadata(Path(maptree_infile))
         maptree_data = load_maptree(Path(maptree_infile))
-        psf_containment_radii = get_psf_containment_radii(
-            Path(response_infile), source_declination=source_declination
-        )
+        # psf_containment_radii = get_psf_containment_radii(
+        #     Path(response_infile), source_declination=source_declination
+        # )
     else:
         logger.info("Reading remotely")
         maptree_metadata = read_maptree_metadata_remote(maptree_infile)
         maptree_data = load_maptree_remote(maptree_infile)
-        psf_containment_radii = get_psf_containment_radii(
-            Path(response_infile), source_declination=source_declination
-        )
+        # psf_containment_radii = get_psf_containment_radii(
+        #     Path(response_infile), source_declination=source_declination
+        # )
 
     # TODO: Generate an example that operates over different declination bands (this is
     # not applicable for LHAASO, but it is the case for the HAWC experiment)
@@ -107,18 +107,20 @@ def main(
     pixel_map = np.arange(hp.nside2npix(nside))
     all_sky_vecs = get_all_sky_pos_vecs(nside)
 
-    declination_containment = collections.OrderedDict(
-        {
-            bin_id: np.deg2rad(
-                np.full(
-                    maptree_data[bin_id]["data"].size,
-                    psf_containment_radii[bin_id],  # pyright: ignore
-                )
-            )
-            for bin_id in maptree_data.keys()
-        }
+    # declination_containment = collections.OrderedDict(
+    #     {
+    #         bin_id: np.deg2rad(
+    #             np.full(
+    #                 maptree_data[bin_id]["data"].size,
+    #                 psf_containment_radii[bin_id],  # pyright: ignore
+    #             )
+    #         )
+    #         for bin_id in maptree_data.keys()
+    #     }
+    # )
+    declination_containment = get_psf_containment_radii(
+        Path(response_infile), source_declination=source_declination
     )
-
     # NOTE: the smoothing for background maps is 5 degrees and it is the same for all bins
     # so we only need one instance of it
     bkg_containment = np.deg2rad(np.full(pixel_map.size, 5))
