@@ -1,8 +1,6 @@
 import collections
 from pathlib import Path
 
-import healpy as hp
-import numpy as np
 import typer
 from tqdm import tqdm
 from typing_extensions import Annotated
@@ -17,7 +15,7 @@ from aru_like.maptrees import (
 )
 from aru_like.processing import get_fov_filter
 from aru_like.response import get_psf_containment_radii
-from aru_like.smoothing import get_all_sky_pos_vecs, smooth_map
+from aru_like.smoothing import bkg_top_hat, smooth_map
 from aru_like.typing import SkyMapList, UnmaskedMaptreeContainer
 
 logger = get_logger(__name__)
@@ -88,42 +86,20 @@ def main(
     # not applicable for LHAASO, but it is the case for the HAWC experiment)
     # Need to perform the declination matching with the psf containment for the HAWC PSF
 
-    # _, all_sky_lats = hp.pix2ang(
-    #     maptree_metadata["nside"],
-    #     np.arange(hp.nside2npix(maptree_metadata["nside"])),
-    #     nest=False,
-    #     lonlat=True,
-    # )
-
-    # declination_bins = get_declination_bin(
-    #     response_infile, declination=all_sky_lats, fov_filter=experiment_fov_filter
-    # )
-
     # NOTE: for LHAASO the PSF is fit to the Crab, and this is used for all declination bins
     # within the LHAASO FOV. In the case of HAWC, this is not the case, and the whole
     # declination bin range must be computed
 
     # a bit of prepartion to smooth the map
-    pixel_map = np.arange(hp.nside2npix(nside))
-    all_sky_vecs = get_all_sky_pos_vecs(nside)
-
-    # declination_containment = collections.OrderedDict(
-    #     {
-    #         bin_id: np.deg2rad(
-    #             np.full(
-    #                 maptree_data[bin_id]["data"].size,
-    #                 psf_containment_radii[bin_id],  # pyright: ignore
-    #             )
-    #         )
-    #         for bin_id in maptree_data.keys()
-    #     }
-    # )
+    # pixel_map = np.arange(hp.nside2npix(nside))
     declination_containment = get_psf_containment_radii(
         Path(response_infile), source_declination=source_declination
     )
     # NOTE: the smoothing for background maps is 5 degrees and it is the same for all bins
     # so we only need one instance of it
-    bkg_containment = np.deg2rad(np.full(pixel_map.size, 5))
+
+    # bkg_containment = np.deg2rad(np.full(pixel_map.size, 5))
+    bkg_containment = bkg_top_hat(5, nside)
 
     # store the smoothed map data
 
