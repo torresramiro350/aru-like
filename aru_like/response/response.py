@@ -52,21 +52,26 @@ def _compute_quantile_from_hist(
     ... )
     """
 
-    from scipy.interpolate import interp1d
+    from scipy.stats import rv_histogram
 
-    pdf: ndarrf64 = psf_hist.values() / psf_hist.values().sum()
-    ecdf = np.cumsum(pdf, dtype=np.float64)  # empirical CDF
+    hist_dist = rv_histogram(psf_hist.to_numpy())
+    quantile: float = hist_dist.ppf(containment_radii_level)
 
-    # let's make an interpolating function so that we can get closer (more accurate)
-    interp_func = interp1d(psf_hist.axes[0].centers, ecdf, kind="linear")
-    interp_xvals = np.linspace(
-        psf_hist.axes[0].centers[0], psf_hist.axes[0].centers[-1], 500
-    )
-    interp_quant_idx = np.argmin(
-        abs(interp_func(interp_xvals) - containment_radii_level)
-    )
+    # pdf: ndarrf64 = psf_hist.values() / psf_hist.values().sum()
+    # ecdf = np.cumsum(pdf, dtype=np.float64)  # empirical CDF
+    #
+    # # let's make an interpolating function so that we can get closer (more accurate)
+    # interp_func = interp1d(psf_hist.axes[0].centers, ecdf, kind="linear")
+    # interp_xvals = np.linspace(
+    #     psf_hist.axes[0].centers[0], psf_hist.axes[0].centers[-1], 500
+    # )
+    # interp_quant_idx = np.argmin(
+    #     abs(interp_func(interp_xvals) - containment_radii_level)
+    # )
 
-    return interp_xvals[interp_quant_idx]
+    # return interp_xvals[interp_quant_idx]
+
+    return quantile
 
 
 def get_psf_containment_radii(
