@@ -26,6 +26,17 @@ def _get_all_sky_pos_vecs(nside: int) -> ndarrf64:
     return position_vecs
 
 
+def bkg_top_hat(hat_size: float = 5.0, nside: int = 1024) -> ndarrf64:
+    """Top hat radius for background counts
+
+    :param hat_size: Size over which to smooth over
+    :param nside: HEALPix nside to determine pixel size
+    :return: Map with the same dimensions as skymaps filled with smoothing radius
+    at each pixel.
+    """
+    return np.deg2rad(np.full(hp.nside2npix(nside), hat_size))
+
+
 def generate_filter(
     nside: int,
     ra: float | u.Quantity,
