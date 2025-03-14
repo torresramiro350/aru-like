@@ -174,6 +174,7 @@ def smooth_map(
     original_map: ndarrf64 | ndarri64,
     psf_containment_radii: ndarrf64,
     experiment_fov_filter: ndarrbool,
+    outmap: ndarrf64,
 ) -> ndarrf64 | ndarri64:
     """Perform a top hat smoothing over a skymap
 
@@ -183,6 +184,7 @@ def smooth_map(
     :param position_vecs: cartesian vectors for the active pixels
     :param psf_containment_radii: containment radii for the PSF
     :param experiment_fov_filter: specify the mask to ignore pixels that are outside the
+    :param outmap: array to contain the result of the smoothed skymap
     fov of the experiment
     :return: smoothed map with the same shape as the original map
 
@@ -234,4 +236,5 @@ def smooth_map(
     # smoothed_map = hp.ma(np.sum(results, axis=0))
     # smoothed_map.mask = experiment_fov_filter
     # return smoothed_map
-    return np.sum(results, axis=0)
+    np.sum(results, axis=0, out=outmap)
+    return outmap
