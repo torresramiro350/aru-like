@@ -10,17 +10,30 @@ from ..typing import MaptreeContainer, MaptreeMetadataContainer, ndarrf64
 logger = get_logger(__name__)
 
 
-def load_maptree(
-    maptree_path: Path,
+def load_maptree_data(
+    maptree_path: Path, num_workers: int = 5
 ) -> tuple[MaptreeMetadataContainer, MaptreeContainer]:
+    """Load a maptree ROOT file
+
+    :param maptree_path: Path to the maptree (local/remote) in ROOT format.
+    :param num_workers: Number of processes/threads to use for the loading of the data
+    :return: Maptree metadata and the combined skymaps organized by analysis bin
+    """
     if _is_remote(str(maptree_path)):
-        return _read_maptree_metadata_remote(str(maptree_path)), _load_maptree_local(
-            maptree_path
-        )
-    return _read_maptree_metadata_local(maptree_path), _load_maptree_local(maptree_path)
+        return _read_maptree_metadata_remote(
+            str(maptree_path), num_workers
+        ), _load_maptree_local(maptree_path, num_workers)
+    return _read_maptree_metadata_local(maptree_path, num_workers), _load_maptree_local(
+        maptree_path, num_workers
+    )
 
 
 def _is_remote(maptree_path: str) -> bool:
+    """Check whether a maptree path is local or remote
+
+    :param maptree_path: Path to maptree file.
+    :return: True if the maptree is remote, else False
+    """
     _remote_prefixes: tuple[str, ...] = ("http://", "https://", "root://")
     return any(maptree_path.startswith(prefix) for prefix in _remote_prefixes)
 
