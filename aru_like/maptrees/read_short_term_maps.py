@@ -10,9 +10,24 @@ from ..typing import MaptreeContainer, MaptreeMetadataContainer, ndarrf64
 logger = get_logger(__name__)
 
 
+def load_maptree(
+    maptree_path: Path,
+) -> tuple[MaptreeMetadataContainer, MaptreeContainer]:
+    if _is_remote(str(maptree_path)):
+        return _read_maptree_metadata_remote(str(maptree_path)), _load_maptree_local(
+            maptree_path
+        )
+    return _read_maptree_metadata_local(maptree_path), _load_maptree_local(maptree_path)
+
+
+def _is_remote(maptree_path: str) -> bool:
+    _remote_prefixes: tuple[str, ...] = ("http://", "https://", "root://")
+    return any(maptree_path.startswith(prefix) for prefix in _remote_prefixes)
+
+
 # TODO: rework the loading of loading the remote data so that the code becomes a
 # bit more concise
-def read_maptree_metadata_remote(
+def _read_maptree_metadata_remote(
     dailymap_path: str, num_workers: int = 5
 ) -> MaptreeMetadataContainer:
     """Load the metadata from a maptree and organize it into a dictionary. Use this
@@ -59,7 +74,7 @@ def read_maptree_metadata_remote(
     return outmaptree_metadata
 
 
-def load_maptree_remote(dailymap_path: str, nworkers: int = 4) -> MaptreeContainer:
+def _load_maptree_remote(dailymap_path: str, nworkers: int = 4) -> MaptreeContainer:
     """Load the information from a maptree and organize it into a dictionary. Use this
     function when dealing with remote xrootd file systems.
 
@@ -103,10 +118,13 @@ def load_maptree_remote(dailymap_path: str, nworkers: int = 4) -> MaptreeContain
         return maptree_data
 
 
-def read_maptree_metadata(dailymap_path: Path) -> MaptreeMetadataContainer:
+def _read_maptree_metadata_local(
+    dailymap_path: Path, num_workers: int = 5
+) -> MaptreeMetadataContainer:
     """Load the metadata from a maptree and organize it into a dictionary
 
     :param dailymap_path: Daily maptree in ROOT format
+    :param num_workers: number of processes/cpus to use for the loading of maptree
     :return: Dictionary of maptree metadata with startmjd, stopmjd and ntransits
     """
     outmaptree_metadata: collections.OrderedDict[str, float] = collections.OrderedDict()
@@ -141,7 +159,7 @@ def read_maptree_metadata(dailymap_path: Path) -> MaptreeMetadataContainer:
     return outmaptree_metadata
 
 
-def retrieve_skymap_per_bin(
+def _retrieve_skymap_per_bin(
     bin_id: str, maptree_directory: up.ReadOnlyDirectory, data_to_retrieve: str
 ) -> tuple[str, ndarrf64]:
     """Retrieve a skymap indicated by its analysis bin id
@@ -165,7 +183,7 @@ def retrieve_skymap_per_bin(
     return (bin_id, maptree_directory[skymap_entry_key_corrected].array(library="np"))  # pyright: ignore
 
 
-def load_maptree(dailymap_path: Path, nworkers: int = 4) -> MaptreeContainer:
+def _load_maptree_local(dailymap_path: Path, nworkers: int = 4) -> MaptreeContainer:
     """Load the information from a maptree and organize it into a dictionary
 
     :param dailymap_path: Maptree for short period observation in ROOT format
@@ -188,10 +206,10 @@ def load_maptree(dailymap_path: Path, nworkers: int = 4) -> MaptreeContainer:
         input_args_bkg = [(bin_id, iomaptree, "bkg") for bin_id in analysis_bins]
 
         results_data = collections.OrderedDict(
-            pool.starmap(retrieve_skymap_per_bin, input_args_data)
+            pool.starmap(_retrieve_skymap_per_bin, input_args_data)
         )
         results_bkg = collections.OrderedDict(
-            pool.starmap(retrieve_skymap_per_bin, input_args_bkg)
+            pool.starmap(_retrieve_skymap_per_bin, input_args_bkg)
         )
 
     maptree_data: MaptreeContainer = collections.OrderedDict().fromkeys(
