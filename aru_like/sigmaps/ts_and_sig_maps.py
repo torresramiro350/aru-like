@@ -264,7 +264,6 @@ def display_ts_dist(
     because when statistics become low, the skymap doesn't contribute a full degree of
     freedom.
     """
-    import matplotlib.pyplot as plt
     from scipy.stats import chi2
 
     logger.info(f"Degrees of freedom {dof}")
@@ -341,7 +340,6 @@ def display_ts_map(
     :param ra: Right ascencion of the center of the map [degree]
     :param dec: Declination of the center of the map [degree]
     """
-    import matplotlib.pyplot as plt
 
     ts_map_masked = hp.ma(ts_map)
     ts_map_masked.mask = fov_filter
