@@ -13,6 +13,7 @@ from ..typing import PsfContainmentContainer, ndarrf64, ndarri64
 def _get_declination_bin(lower_edges: ndarrf64, declination: ndarrf64) -> ndarri64:
     """Get the declination bin for a given pixel declination
 
+    :param lower_edges: lower edges of the declination bins
     :param declination: declination(s) of the pixel
     :return: declination bin(s)
     """
@@ -20,6 +21,8 @@ def _get_declination_bin(lower_edges: ndarrf64, declination: ndarrf64) -> ndarri
         np.searchsorted(lower_edges, declination, side="left") - 1
     )
 
+    # all declinations beyond the field-of-view will be ignored in any case
+    # (those pixels will be masked)
     declination_bins_for_all_pixels[declination_bins_for_all_pixels < 0] = 0
 
     return declination_bins_for_all_pixels
