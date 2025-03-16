@@ -383,8 +383,13 @@ def display_sig_dist(sig_map: MaskedSkyMap, outdir: Path, outname: str) -> None:
     )
 
     fig = plt.figure()
+    # Custom color parameters
+    hist_color = "#2a9d8f"  # A pleasant teal color
+    edge_color = "#1d466a"  # Dark blue for edges
     ax = fig.add_subplot(111)
-    ax.stairs(vals, vbins, fill=True, color="grey", label="Significance distribution")
+    ax.stairs(
+        vals, vbins, fill=True, color=hist_color, label="Significance distribution"
+    )
     ax.set_xlabel(r"$\sigma$")
     ax.set_yscale("log")
     ax.legend(loc="best")
