@@ -12,17 +12,22 @@ logger = get_logger(__name__)
 
 # TODO: rework the loading of loading the remote data so that the code becomes a
 # bit more concise
-def read_maptree_metadata_remote(dailymap_path: str) -> MaptreeMetadataContainer:
+def read_maptree_metadata_remote(
+    dailymap_path: str, num_workers: int = 5
+) -> MaptreeMetadataContainer:
     """Load the metadata from a maptree and organize it into a dictionary. Use this
     function when dealing with remote xrootd file systems.
 
     :param dailymap_path: Daily maptree in ROOT format
+    :param num_workers: number of processes/cpus to use for the loading of maptree
     :return: Dictionary of maptree metadata with startmjd, stopmjd and ntransits
     """
     outmaptree_metadata: collections.OrderedDict[str, float] = collections.OrderedDict()
     # with up.open(dailymap_path, handler=up.MemmapSource) as iomaptree:  # pyright: ignore
     with up.open(
-        dailymap_path, xrootd_handler=up.MultithreadedXRootDSource, num_workers=5
+        dailymap_path,
+        xrootd_handler=up.MultithreadedXRootDSource,
+        num_workers=num_workers,
     ) as iomaptree:  # pyright: ignore
         analysis_bins: list[str] = (
             iomaptree["BinInfo/name"].array(library="np").astype(str).tolist()  # pyright: ignore
@@ -70,7 +75,7 @@ def load_maptree_remote(dailymap_path: str, nworkers: int = 4) -> MaptreeContain
     ) as iomaptree:
         logger.info("Reading the maptree data")
         analysis_bins: list[str] = (
-            iomaptree["BinInfo/name"].array(library="np").astype(str).tolist()  # pyright: ignore[reportAttributeAccessIssue]
+            iomaptree["BinInfo/name"].array(library="np").astype(str).tolist()
         )
 
         bin_name = str(analysis_bins[0]).zfill(2)
@@ -81,7 +86,7 @@ def load_maptree_remote(dailymap_path: str, nworkers: int = 4) -> MaptreeContain
             analysis_bin_names = analysis_bins
 
         maptree_data: MaptreeContainer = collections.OrderedDict().fromkeys(
-            analysis_bins  # pyright: ignore[reportAssignmentType]
+            analysis_bins
         )
         for k, bin_id in tqdm(
             enumerate(analysis_bin_names),
