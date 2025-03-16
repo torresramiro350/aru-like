@@ -22,7 +22,7 @@ def load_maptree_data(
     if _is_remote(str(maptree_path)):
         return _read_maptree_metadata_remote(
             str(maptree_path), num_workers
-        ), _load_maptree_local(maptree_path, num_workers)
+        ), _load_maptree_remote(str(maptree_path), num_workers)
     return _read_maptree_metadata_local(maptree_path, num_workers), _load_maptree_local(
         maptree_path, num_workers
     )
@@ -38,8 +38,6 @@ def _is_remote(maptree_path: str) -> bool:
     return any(maptree_path.startswith(prefix) for prefix in _remote_prefixes)
 
 
-# TODO: rework the loading of loading the remote data so that the code becomes a
-# bit more concise
 def _read_maptree_metadata_remote(
     dailymap_path: str, num_workers: int = 5
 ) -> MaptreeMetadataContainer:
