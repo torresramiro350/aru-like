@@ -78,7 +78,7 @@ def get_ts_map(
     """
     from tqdm import tqdm
 
-    bin_id = list(null_hyp_maps.keys())[0]  # pyright: ignore[reportUnknownArgumentType]
+    bin_id = list(null_hyp_maps.keys())[0]
 
     # todo: perform operations over all analysis bins
     null_hyp_tot = np.zeros_like(null_hyp_maps[bin_id].data, dtype=float)
