@@ -88,17 +88,17 @@ def get_ts_map(
         null_hyp_tot += null_hyp_maps[binid]
         alt_hyp_tot += alt_hyp_maps[binid]
 
-    alt_hyp_tot = hp.ma(alt_hyp_tot)  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
-    null_hyp_tot = hp.ma(null_hyp_tot)  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
+    alt_hyp_tot = hp.ma(alt_hyp_tot)
+    null_hyp_tot = hp.ma(null_hyp_tot)
 
     alt_hyp_tot.mask = fov_mask
     null_hyp_tot.mask = fov_mask
 
-    llratio: MaskedSkyMap = -2 * (null_hyp_tot - alt_hyp_tot)  # pyright: ignore[reportUnknownVariableType]
-    llratio = hp.ma(llratio)  # pyright: ignore[reportUnknownVariableType,reportUnknownMemberType]
+    llratio: MaskedSkyMap = -2 * (null_hyp_tot - alt_hyp_tot)
+    llratio = hp.ma(llratio)
     llratio.mask = fov_mask
 
-    return llratio  # pyright: ignore[reportUnknownVariableType]
+    return llratio
 
 
 def get_significance_map(
