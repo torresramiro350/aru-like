@@ -2,9 +2,36 @@ import logging
 from typing import override
 
 from colorama import Fore, Style, init
+from rich.console import Console
+from rich.logging import RichHandler
+from rich.theme import Theme
+
+FORMAT = "%(message)s"
+logging.basicConfig(
+    level=logging.INFO,
+    format=FORMAT,
+    datefmt="[%X]",
+    handlers=[
+        RichHandler(
+            rich_tracebacks=True,
+            console=Console(
+                color_system="auto",
+                theme=Theme(
+                    {
+                        "logging.level.info": "green",
+                        "logging.level.warning": "yellow",
+                        "logging.level.error": "red",
+                        "logging.level.debug": "magenta",
+                    }
+                ),
+            ),
+        )
+    ],
+)
 
 # enables closs-platform support
 init(autoreset=True)
+logger = logging.getLogger("rich")
 
 
 class ColorFormatter(logging.Formatter):

@@ -4,10 +4,10 @@ from pathlib import Path
 import healpy as hp
 import uproot as up
 
-from ..logging import get_logger
+from ..logging import logger
 from ..typing import MaptreeContainer, MaptreeMetadataContainer, ndarrf64
 
-logger = get_logger(__name__)
+# logger = get_logger(__name__)
 
 
 def load_maptree_data(

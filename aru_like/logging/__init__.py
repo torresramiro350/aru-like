@@ -1,1 +1,1 @@
-from .aru_logger import get_logger
+from .aru_logger import get_logger, logger
