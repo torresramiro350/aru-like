@@ -11,7 +11,7 @@ logger = get_logger(__name__)
 
 
 def load_maptree_data(
-    maptree_path: Path, num_workers: int = 5
+    maptree_path: str, num_workers: int = 5
 ) -> tuple[MaptreeMetadataContainer, MaptreeContainer]:
     """Load a maptree ROOT file
 
@@ -19,13 +19,13 @@ def load_maptree_data(
     :param num_workers: Number of processes/threads to use for the loading of the data
     :return: Maptree metadata and the combined skymaps organized by analysis bin
     """
-    if _is_remote(str(maptree_path)):
+    if _is_remote(maptree_path):
         return _read_maptree_metadata_remote(
-            str(maptree_path), num_workers
-        ), _load_maptree_remote(str(maptree_path), num_workers)
-    return _read_maptree_metadata_local(maptree_path, num_workers), _load_maptree_local(
-        maptree_path, num_workers
-    )
+            maptree_path, num_workers
+        ), _load_maptree_remote(maptree_path, num_workers)
+    return _read_maptree_metadata_local(
+        Path(maptree_path), num_workers
+    ), _load_maptree_local(Path(maptree_path), num_workers)
 
 
 def _is_remote(maptree_path: str) -> bool:
