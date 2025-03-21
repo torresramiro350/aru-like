@@ -8,13 +8,7 @@ from tqdm import tqdm
 from typing_extensions import Annotated
 
 from aru_like.logging import get_logger
-from aru_like.maptrees import (
-    load_maptree,
-    load_maptree_remote,
-    read_maptree_metadata,
-    read_maptree_metadata_remote,
-    save_smoothed_map,
-)
+from aru_like.maptrees import load_maptree_data, save_smoothed_map
 from aru_like.processing import get_fov_filter
 from aru_like.response import get_psf_containment_radii
 from aru_like.smoothing import bkg_top_hat, smooth_map
@@ -69,20 +63,7 @@ def main(
     )
 
     logger.info("Reading maptree and response files")
-    if not remote:
-        logger.info("Reading local maptree")
-        maptree_metadata = read_maptree_metadata(Path(maptree_infile))
-        maptree_data = load_maptree(Path(maptree_infile))
-        # psf_containment_radii = get_psf_containment_radii(
-        #     Path(response_infile), source_declination=source_declination
-        # )
-    else:
-        logger.info("Reading remotely")
-        maptree_metadata = read_maptree_metadata_remote(maptree_infile)
-        maptree_data = load_maptree_remote(maptree_infile)
-        # psf_containment_radii = get_psf_containment_radii(
-        #     Path(response_infile), source_declination=source_declination
-        # )
+    maptree_metadata, maptree_data = load_maptree_data(maptree_infile)
 
     # TODO: Generate an example that operates over different declination bands (this is
     # not applicable for LHAASO, but it is the case for the HAWC experiment)
