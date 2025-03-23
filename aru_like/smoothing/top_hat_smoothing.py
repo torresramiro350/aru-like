@@ -190,6 +190,11 @@ def process_subset_map(
         this_roi = get_roi_pixels(nside, vec, radius, inclusive=False)
         placeholder_map[pix_id] = sum_pixels_within_roi(shared_orig, this_roi)
 
+    # cleanup shared memory attachments
+    shm_orig.close()
+    shm_radii.close()
+    shm_fov.close()
+    shm_vecs.close()
     return placeholder_map
 
 
