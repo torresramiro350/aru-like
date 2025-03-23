@@ -151,23 +151,15 @@ def process_subset_map(
     Example usage:
 
     >>> nside = healpy.npix2nside(maptree_skymap)
-    >>> outmap = np.zeros_like(maptree_skymap)
     >>> filter = generate_filter(nside, ra, dec, radius)
     >>> skymap_segement = process_subset_map(
     ...     nside,
     ...     maptree_skymap,
-    ...     maptree_pixel_map,
-    ...     maptree_position_vecs,
     ...     maptree_psf_containment_radii,
-    ...     outmap,
     ...     filter,
     ... )
     """
     from multiprocessing import shared_memory
-
-    placeholder_map: ndarrf64 | ndarri64 = np.zeros(
-        pixel_map.shape[0], dtype=np.float64
-    )
 
     shm_orig = shared_memory.SharedMemory(name=shm_orig_name)
     shared_orig = np.ndarray(orig_shape, dtype=orig_dtype, buffer=shm_orig.buf)
@@ -185,6 +177,7 @@ def process_subset_map(
     # position_vecs = position_vecs[good_pixel_filter, :]
     # logger.info("Size of subset: %d", pixel_map.size)
 
+    placeholder_map: ndarrf64 | ndarri64 = np.zeros_like(shared_orig)
     # for pix_id, vec, radius in zip(pixel_map, position_vecs, psf_containment_radii):
     for pix_id, radius, vec in zip(pixel_map, shared_radii, shared_vecs):
         this_roi = get_roi_pixels(nside, vec, radius, inclusive=False)
@@ -233,7 +226,7 @@ def smooth_map(
     shared_orig = np.ndarray(
         original_map.shape, dtype=original_map.dtype, buffer=shm_original_map.buf
     )
-    np.copyto(shared_orig, original_map)
+    shared_orig[:] = original_map[:]
 
     shm_radii = shared_memory.SharedMemory(
         create=True, size=psf_containment_radii.nbytes
@@ -243,19 +236,21 @@ def smooth_map(
         dtype=psf_containment_radii.dtype,
         buffer=shm_radii.buf,
     )
-    np.copyto(shared_radii, psf_containment_radii)
+    shared_radii[:] = psf_containment_radii[:]
 
-    shm_fov = shared_memory.SharedMemory(create=True, size=original_map.nbytes)
+    shm_fov = shared_memory.SharedMemory(create=True, size=experiment_fov_filter.nbytes)
     shared_fov = np.ndarray(
-        original_map.shape, dtype=original_map.dtype, buffer=shm_fov.buf
+        experiment_fov_filter.shape,
+        dtype=experiment_fov_filter.dtype,
+        buffer=shm_fov.buf,
     )
-    np.copyto(shared_fov, experiment_fov_filter)
+    shared_fov[:] = experiment_fov_filter[:]
 
     shm_vecs = shared_memory.SharedMemory(create=True, size=position_vecs.nbytes)
     shared_vecs = np.ndarray(
         position_vecs.shape, dtype=position_vecs.dtype, buffer=shm_vecs.buf
     )
-    np.copyto(shared_vecs, position_vecs)
+    shared_vecs[:] = position_vecs[:]
 
     nsplit = 4  # number of processes (since nside is only allowed to be multiples of 4)
     subsets = np.array_split(pixel_map, nsplit)
@@ -299,5 +294,4 @@ def smooth_map(
     shm_vecs.close()
     shm_vecs.unlink()
 
-    np.sum(results, axis=0, out=outmap)
-    return outmap
+    return np.sum(results, axis=0)
