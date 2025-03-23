@@ -1,3 +1,5 @@
+import gc
+
 import astropy.units as u
 import healpy as hp
 import numpy as np
@@ -174,18 +176,13 @@ def smooth_map(
     original_map: ndarrf64 | ndarri64,
     psf_containment_radii: ndarrf64,
     experiment_fov_filter: ndarrbool,
-    outmap: ndarrf64,
 ) -> ndarrf64 | ndarri64:
     """Perform a top hat smoothing over a skymap
 
     :param nside: HEALPix nside
     :param original_map: HEALPix map to be smoothed
-    :param pixel_map: active pixels over which to iterate
-    :param position_vecs: cartesian vectors for the active pixels
     :param psf_containment_radii: containment radii for the PSF
     :param experiment_fov_filter: specify the mask to ignore pixels that are outside the
-    :param outmap: array to contain the result of the smoothed skymap
-    fov of the experiment
     :return: smoothed map with the same shape as the original map
 
     Example usage:
@@ -193,12 +190,7 @@ def smooth_map(
     >>> nside = healpy.npix2nside(maptree_skymap)
     >>> place_holder_map = np.zeros_like(maptree_skymap)
     >>> smoothed_map = smooth_map(
-    ...     nside,
-    ...     maptree_skymap,
-    ...     maptree_pixel_map,
-    ...     maptree_position_vecs,
-    ...     maptree_psf_containment_radii,
-    ...     placeholder_map,
+    ...     nside, maptree_skymap, maptree_psf_containment_radii
     ... )
 
     """
@@ -207,7 +199,7 @@ def smooth_map(
 
     position_vecs = _get_all_sky_pos_vecs(nside)
     pixel_map = np.arange(hp.nside2npix(nside))
-    # psf_containment_radii = get_psf_containment_radii(nside)
+    outmap = np.zeros_like(original_map)
 
     nsplit = 4  # number of processes (since nside is only allowed to be multiples of 4)
     subsets = np.array_split(pixel_map, nsplit)
@@ -232,9 +224,8 @@ def smooth_map(
     with mp.Pool(processes=nsplit) as pool:
         results = list(pool.starmap(process_subset_map, input_args))
 
-    # combine the summed results and apply the mask for the bad pixels
-    # smoothed_map = hp.ma(np.sum(results, axis=0))
-    # smoothed_map.mask = experiment_fov_filter
-    # return smoothed_map
+    del original_map
+    gc.collect()
+
     np.sum(results, axis=0, out=outmap)
     return outmap
