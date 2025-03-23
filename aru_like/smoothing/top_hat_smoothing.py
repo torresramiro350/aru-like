@@ -113,13 +113,13 @@ def process_subset_map(
     filter: ndarrbool,
     shm_orig_name: str,
     orig_shape: tuple[int, ...],
-    orig_dtype: np.float_,
+    orig_dtype: np.float64,
     shm_radii_name: str,
     radii_shape: tuple[int, ...],
-    radii_dtype: np.float_,
+    radii_dtype: np.float64,
     shm_fov_name: str,
     fov_shape: tuple[int, ...],
-    fov_dtype: np.float_,
+    fov_dtype: np.float64,
 ) -> ndarrf64 | ndarri64:
     """Perform a top hat smoothing over a skymap. A filter provided as this function is
     called for parallel operations. The filter designates which pixels to iterate over and
