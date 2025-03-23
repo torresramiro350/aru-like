@@ -1,4 +1,5 @@
 import collections
+import multiprocessing as mp
 from pathlib import Path
 
 import numpy as np
@@ -46,6 +47,9 @@ def main(
         typer.Option("--max-dec", help="Maximum declination from experiment's FOV"),
     ] = 80,
     outdir: Annotated[Path, typer.Option(help="Path to output directory")] = Path.cwd(),
+    nworkers: Annotated[
+        int | None, typer.Option("--nworkers", help="Number of workers")
+    ] = None,
 ) -> None:
     """Perform top-hat smoothing over a counts maptree (using the format of wide-field-of
     view gamma-ray observatories) using the 68% containment of the detector's response
@@ -97,6 +101,7 @@ def main(
             maptree_data[bin_id]["data"],
             psf_containment_radii=np.deg2rad(declination_containment[bin_id]),
             experiment_fov_filter=experiment_fov_filter,
+            nworkers=nworkers if nworkers is not None else mp.cpu_count(),
         )
 
     for bin_id in tqdm(
@@ -109,6 +114,7 @@ def main(
             maptree_data[bin_id]["bkg"],
             psf_containment_radii=bkg_containment,
             experiment_fov_filter=experiment_fov_filter,
+            nworkers=nworkers if nworkers is not None else mp.cpu_count(),
         )
 
     smoothed_data: UnmaskedMaptreeContainer = collections.OrderedDict(
