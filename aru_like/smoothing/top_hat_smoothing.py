@@ -170,6 +170,7 @@ def process_subset_map(
     shared_radii = np.ndarray(radii_shape, dtype=radii_dtype, buffer=shm_radii.buf)
     shm_fov = shared_memory.SharedMemory(name=shm_fov_name)
     shared_fov = np.ndarray(fov_shape, dtype=fov_dtype, buffer=shm_fov.buf)
+    shm_vecs = shared_memory.SharedMemory(name=shm_vecs_name)
     shared_vecs = np.ndarray(vecs_shape, dtype=vecs_dtype, buffer=shm_vecs.buf)
     good_pixel_filter = (filter) & (~shared_fov)
 
