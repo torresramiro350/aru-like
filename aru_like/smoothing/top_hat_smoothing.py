@@ -286,6 +286,8 @@ def smooth_map(
     shm_original_map.unlink()
     shm_radii.unlink()
     shm_fov.unlink()
+    shm_vecs.close()
+    shm_vecs.unlink()
 
     np.sum(results, axis=0, out=outmap)
     return outmap
