@@ -255,7 +255,6 @@ def smooth_map(
             shm_radii.name,
             psf_containment_radii.shape,
             psf_containment_radii.dtype,
-            experiment_fov_filter,
             shm_fov.name,
             experiment_fov_filter.shape,
             experiment_fov_filter.dtype,
