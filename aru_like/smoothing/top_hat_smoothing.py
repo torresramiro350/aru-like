@@ -257,7 +257,8 @@ def smooth_map(
     shared_vecs[:] = position_vecs[:]
 
     nsplit = 4  # number of processes (since nside is only allowed to be multiples of 4)
-    subsets = np.array_split(pixel_map, nsplit)
+    active_pixels = pixel_map[~experiment_fov_filter]
+    subsets = np.array_split(active_pixels, nsplit)
 
     # boolean arrays to specify which subsets to iterate over
     # this is done to maintain the same dimensions as the original map for the same nside
