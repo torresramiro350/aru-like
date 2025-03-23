@@ -165,7 +165,9 @@ def process_subset_map(
     """
     from multiprocessing import shared_memory
 
-    placeholder_map: ndarrf64 | ndarri64 = np.zeros_like(pixel_map)
+    placeholder_map: ndarrf64 | ndarri64 = np.zeros(
+        pixel_map.shape[0], dtype=np.float64
+    )
 
     shm_orig = shared_memory.SharedMemory(name=shm_orig_name)
     shared_orig = np.ndarray(orig_shape, dtype=orig_dtype, buffer=shm_orig.buf)
