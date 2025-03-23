@@ -201,6 +201,7 @@ def smooth_map(
     original_map: ndarrf64 | ndarri64,
     psf_containment_radii: ndarrf64,
     experiment_fov_filter: ndarrbool,
+    nworkers: int = 4,
 ) -> ndarrf64 | ndarri64:
     """Perform a top hat smoothing over a skymap
 
@@ -256,9 +257,8 @@ def smooth_map(
     )
     shared_vecs[:] = position_vecs[:]
 
-    nsplit = 4  # number of processes (since nside is only allowed to be multiples of 4)
     active_pixels = pixel_map[~experiment_fov_filter]
-    subsets = np.array_split(active_pixels, nsplit)
+    subsets = np.array_split(active_pixels, nworkers)
 
     # boolean arrays to specify which subsets to iterate over
     # this is done to maintain the same dimensions as the original map for the same nside
@@ -285,7 +285,7 @@ def smooth_map(
         for filter in filters
     ]
 
-    with mp.Pool(processes=nsplit) as pool:
+    with mp.Pool(processes=nworkers) as pool:
         results = list(pool.starmap(_process_subset_map, input_args))
 
     # del original_map
