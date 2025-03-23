@@ -225,7 +225,6 @@ def smooth_map(
 
     position_vecs = _get_all_sky_pos_vecs(nside)
     pixel_map = np.arange(hp.nside2npix(nside))
-    outmap = np.zeros_like(original_map)
 
     shm_original_map = shared_memory.SharedMemory(create=True, size=original_map.nbytes)
     shared_orig = np.ndarray(
