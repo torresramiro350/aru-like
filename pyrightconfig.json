@@ -1,0 +1,16 @@
+{
+  "exclude": ["**/__pycache__"],
+  "reportMissingImports": "error",
+  "reportMissingTypeStubs": false,
+  "pythonVersion": "3.12",
+  "venv": "transient_env_py312",
+  "venvPath": "/Users/torresramiro/miniforge3/envs",
+  "reportUnknownMemberType": false,
+  "reportUnknownVariableType": false,
+  "reportUnknownArgumentType": false,
+  "executionEnvironments": [
+    {
+      "python": "/Users/torresramiro/miniforge3/envs/transient_env_py312/bin/python"
+    }
+  ]
+}

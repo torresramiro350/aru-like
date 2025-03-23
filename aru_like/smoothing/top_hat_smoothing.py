@@ -110,7 +110,7 @@ def get_roi_pixels(
     return hp.query_disc(nside, position_vecs, size, inclusive=inclusive)
 
 
-def process_subset_map(
+def _process_subset_map(
     nside: int,
     pixel_map: ndarri64,
     filter: ndarrbool,
@@ -127,25 +127,30 @@ def process_subset_map(
     vecs_shape: tuple[int, ...],
     vecs_dtype: np.float64,
 ) -> ndarrf64 | ndarri64:
-    """Perform a top hat smoothing over a skymap. A filter provided as this function is
-    called for parallel operations. The filter designates which pixels to iterate over and
-    which to ignore with boolean array filter. The array is returned to the method
-    `smooth_map` which thens sums up the array subcomponents to the original skymap
-    shape.
+    """Perform a top-hat smoothing over a skymap slice. A filter is provided as this
+    function for parallel processing. The filter designates which pixels to be iterated
+    over, those to be ignored are set to `False` with the boolean filter. The array
+    is returned within `smooth_map` which thens sums up all the slices into an array
+    with the same size as the initial skymap.
 
     :param nside: HEALPix nside
-    :param original_map: HEALPix map to be smoothed
-    :param pixel_map: active pixels over which to iterate
-    :param position_vecs: cartesian vectors for the active pixels
-    :param psf_containment_radii: containment radii for the PSF
-    :param filter: boolean array with `true` values for the pixels that coincide with the
-    range of pixels over which to operate.
-    :param fov_filter: boolean array with `true` values for the pixels that are in the
-    field of view of the observatory
-    :return: an array of the same size as the original map, but with the values that
-    pass the criteria, i.e, pixels that match both subset filter and fov filter, modified.
-    All other values should be left unchanged to combined the results in the `smooth_map`
-    method.
+    :param pixel_map: active pixels over which to smooth over the map
+    :param filter: boolean array with the `True` values for the pixels that coincide with
+    the range of the subset over which to operate.
+    :param shm_orig_name: name of the shared array for the original map.
+    :param orig_shape: shape of the original map
+    :param orig_dtype: data type of the original map (float64)
+    :param shm_radii_name: name of the shared array for the psf containment.
+    :param radii_shape: shape of the psf containment array (same as the skymap).
+    :param radii_dtype: data type of the containment array.
+    :param shm_fov_name: name of the shared array for the fov filter.
+    :param fov_shape: shape of fov filter (same as the skymap).
+    :param fov_dtype: data type of the fov filter (boolean)
+    :param shm_vecs_name: shared array for the position vectors
+    :param vecs_shape: dimensions for the position vector [3 cartesian values for every
+    pixel within the skymap]
+    :param vecs_dtype: data type for the vector shared array (float64)
+    :return: Smoothed skymap subset.
 
 
     Example usage:
@@ -281,7 +286,7 @@ def smooth_map(
     ]
 
     with mp.Pool(processes=nsplit) as pool:
-        results = list(pool.starmap(process_subset_map, input_args))
+        results = list(pool.starmap(_process_subset_map, input_args))
 
     # del original_map
     # gc.collect()
