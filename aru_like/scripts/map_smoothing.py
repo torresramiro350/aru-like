@@ -1,20 +1,19 @@
 import collections
 from pathlib import Path
 
-import healpy as hp
 import numpy as np
 import typer
 from tqdm import tqdm
 from typing_extensions import Annotated
 
-from aru_like.logging import get_logger
+from aru_like.logging import logger
 from aru_like.maptrees import load_maptree_data, save_smoothed_map
 from aru_like.processing import get_fov_filter
 from aru_like.response import get_psf_containment_radii
 from aru_like.smoothing import bkg_top_hat, smooth_map
-from aru_like.typing import SkyMapList, UnmaskedMaptreeContainer, ndarrf64
+from aru_like.typing import SkyMapList, UnmaskedMaptreeContainer
 
-logger = get_logger(__name__)
+# logger = get_logger(__name__)
 
 app = typer.Typer(help="Smoothing map example")
 
@@ -93,13 +92,11 @@ def main(
         total=len(list(maptree_data.keys())),
         desc="Smoothing data map",
     ):
-        outmap: ndarrf64 = np.zeros(hp.nside2npix(nside), dtype=np.float64)
         data_smoothed_maps[bin_id] = smooth_map(
             nside,
             maptree_data[bin_id]["data"],
             psf_containment_radii=np.deg2rad(declination_containment[bin_id]),
             experiment_fov_filter=experiment_fov_filter,
-            outmap=outmap,
         )
 
     for bin_id in tqdm(
@@ -107,13 +104,11 @@ def main(
         total=len(list(maptree_data.keys())),
         desc="Smoothing bkg map",
     ):
-        outmap: ndarrf64 = np.zeros(hp.nside2npix(nside), dtype=np.float64)
         bkg_smoothed_maps[bin_id] = smooth_map(
             nside,
             maptree_data[bin_id]["bkg"],
             psf_containment_radii=bkg_containment,
             experiment_fov_filter=experiment_fov_filter,
-            outmap=outmap,
         )
 
     smoothed_data: UnmaskedMaptreeContainer = collections.OrderedDict(
