@@ -1,3 +1,5 @@
+from functools import cache
+
 import astropy.units as u
 import healpy as hp
 import numpy as np
@@ -9,6 +11,7 @@ from ..typing import ndarrbool, ndarrf64, ndarri64
 logger = get_logger(__name__)
 
 
+@cache
 def _get_all_sky_pos_vecs(nside: int) -> ndarrf64:
     """Get cartesian vectors for all pixels for a given HEALPix nside
 
