@@ -120,6 +120,9 @@ def process_subset_map(
     shm_fov_name: str,
     fov_shape: tuple[int, ...],
     fov_dtype: np.float64,
+    shm_vecs_name: str,
+    vecs_shape: tuple[int, ...],
+    vecs_dtype: np.float64,
 ) -> ndarrf64 | ndarri64:
     """Perform a top hat smoothing over a skymap. A filter provided as this function is
     called for parallel operations. The filter designates which pixels to iterate over and
@@ -167,18 +170,18 @@ def process_subset_map(
     shared_radii = np.ndarray(radii_shape, dtype=radii_dtype, buffer=shm_radii.buf)
     shm_fov = shared_memory.SharedMemory(name=shm_fov_name)
     shared_fov = np.ndarray(fov_shape, dtype=fov_dtype, buffer=shm_fov.buf)
+    shared_vecs = np.ndarray(vecs_shape, dtype=vecs_dtype, buffer=shm_vecs.buf)
     good_pixel_filter = (filter) & (~shared_fov)
 
     pixel_map = pixel_map[good_pixel_filter]
     shared_radii = shared_radii[good_pixel_filter]
+    shared_vecs = shared_vecs[good_pixel_filter, :]
     # position_vecs = position_vecs[good_pixel_filter, :]
     # logger.info("Size of subset: %d", pixel_map.size)
 
     # for pix_id, vec, radius in zip(pixel_map, position_vecs, psf_containment_radii):
-    for pix_id, radius in zip(pixel_map, shared_radii):
-        this_roi = get_roi_pixels(
-            nside, hp.pix2vec(nside, pix_id), radius, inclusive=False
-        )
+    for pix_id, radius, vec in zip(pixel_map, shared_radii, shared_vecs):
+        this_roi = get_roi_pixels(nside, vec, radius, inclusive=False)
         placeholder_map[pix_id] = sum_pixels_within_roi(shared_orig, this_roi)
 
     return placeholder_map
@@ -237,6 +240,12 @@ def smooth_map(
     )
     np.copyto(shared_fov, experiment_fov_filter)
 
+    shm_vecs = shared_memory.SharedMemory(create=True, size=position_vecs.nbytes)
+    shared_vecs = np.ndarray(
+        position_vecs.shape, dtype=position_vecs.dtype, buffer=shm_vecs.buf
+    )
+    np.copyto(shared_vecs, position_vecs)
+
     nsplit = 4  # number of processes (since nside is only allowed to be multiples of 4)
     subsets = np.array_split(pixel_map, nsplit)
 
@@ -258,6 +267,9 @@ def smooth_map(
             shm_fov.name,
             experiment_fov_filter.shape,
             experiment_fov_filter.dtype,
+            shm_vecs.name,
+            position_vecs.shape,
+            position_vecs.dtype,
         )
         for filter in filters
     ]
