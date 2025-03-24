@@ -97,7 +97,6 @@ def main(
         desc="Smoothing data map",
     ):
         data_smoothed_maps[bin_id] = smooth_map(
-            nside,
             maptree_data[bin_id]["data"],
             psf_containment_radii=np.deg2rad(declination_containment[bin_id]),
             experiment_fov_filter=experiment_fov_filter,
@@ -110,7 +109,6 @@ def main(
         desc="Smoothing bkg map",
     ):
         bkg_smoothed_maps[bin_id] = smooth_map(
-            nside,
             maptree_data[bin_id]["bkg"],
             psf_containment_radii=bkg_containment,
             experiment_fov_filter=experiment_fov_filter,

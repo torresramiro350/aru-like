@@ -193,7 +193,6 @@ def smooth_map(
 ) -> ndarrf64 | ndarri64:
     """Perform a top hat smoothing over a skymap
 
-    :param nside: HEALPix nside
     :param original_map: HEALPix map to be smoothed
     :param psf_containment_radii: containment radii for the PSF
     :param experiment_fov_filter: specify the mask to ignore pixels that are outside the
@@ -204,7 +203,7 @@ def smooth_map(
     >>> nside = healpy.npix2nside(maptree_skymap)
     >>> place_holder_map = np.zeros_like(maptree_skymap)
     >>> smoothed_map = smooth_map(
-    ...     nside, maptree_skymap, maptree_psf_containment_radii
+    ...     maptree_skymap, maptree_psf_containment_radii
     ... )
 
     """
