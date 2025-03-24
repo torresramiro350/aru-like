@@ -113,16 +113,13 @@ def get_roi_pixels(
 def _process_subset_map(
     nside: int,
     pixel_map: ndarri64,
-    filter: ndarrbool,
+    good_pixel_filter: ndarrbool,
     shm_orig_name: str,
     orig_shape: tuple[int, ...],
     orig_dtype: np.float64,
     shm_radii_name: str,
     radii_shape: tuple[int, ...],
     radii_dtype: np.float64,
-    shm_fov_name: str,
-    fov_shape: tuple[int, ...],
-    fov_dtype: np.float64,
     shm_vecs_name: str,
     vecs_shape: tuple[int, ...],
     vecs_dtype: np.float64,
@@ -143,9 +140,6 @@ def _process_subset_map(
     :param shm_radii_name: name of the shared array for the psf containment.
     :param radii_shape: shape of the psf containment array (same as the skymap).
     :param radii_dtype: data type of the containment array.
-    :param shm_fov_name: name of the shared array for the fov filter.
-    :param fov_shape: shape of fov filter (same as the skymap).
-    :param fov_dtype: data type of the fov filter (boolean)
     :param shm_vecs_name: shared array for the position vectors
     :param vecs_shape: dimensions for the position vector [3 cartesian values for every
     pixel within the skymap]
@@ -168,22 +162,18 @@ def _process_subset_map(
 
     shm_orig = shared_memory.SharedMemory(name=shm_orig_name)
     shared_orig = np.ndarray(orig_shape, dtype=orig_dtype, buffer=shm_orig.buf)
+
     shm_radii = shared_memory.SharedMemory(name=shm_radii_name)
     shared_radii = np.ndarray(radii_shape, dtype=radii_dtype, buffer=shm_radii.buf)
-    shm_fov = shared_memory.SharedMemory(name=shm_fov_name)
-    shared_fov = np.ndarray(fov_shape, dtype=fov_dtype, buffer=shm_fov.buf)
+
     shm_vecs = shared_memory.SharedMemory(name=shm_vecs_name)
     shared_vecs = np.ndarray(vecs_shape, dtype=vecs_dtype, buffer=shm_vecs.buf)
-    good_pixel_filter = (filter) & (~shared_fov)
 
     pixel_map = pixel_map[good_pixel_filter]
     shared_radii = shared_radii[good_pixel_filter]
     shared_vecs = shared_vecs[good_pixel_filter, :]
-    # position_vecs = position_vecs[good_pixel_filter, :]
-    # logger.info("Size of subset: %d", pixel_map.size)
 
     placeholder_map: ndarrf64 | ndarri64 = np.zeros_like(shared_orig)
-    # for pix_id, vec, radius in zip(pixel_map, position_vecs, psf_containment_radii):
     for pix_id, radius, vec in zip(pixel_map, shared_radii, shared_vecs):
         this_roi = get_roi_pixels(nside, vec, radius, inclusive=False)
         placeholder_map[pix_id] = sum_pixels_within_roi(shared_orig, this_roi)
@@ -191,13 +181,11 @@ def _process_subset_map(
     # cleanup shared memory attachments
     shm_orig.close()
     shm_radii.close()
-    shm_fov.close()
     shm_vecs.close()
     return placeholder_map
 
 
 def smooth_map(
-    nside: int,
     original_map: ndarrf64 | ndarri64,
     psf_containment_radii: ndarrf64,
     experiment_fov_filter: ndarrbool,
@@ -224,6 +212,7 @@ def smooth_map(
     import multiprocessing as mp
     from multiprocessing import shared_memory
 
+    nside: int = hp.npix2nside(original_map.shape[0])
     position_vecs = _get_all_sky_pos_vecs(nside)
     pixel_map = np.arange(hp.nside2npix(nside))
 
@@ -243,46 +232,37 @@ def smooth_map(
     )
     shared_radii[:] = psf_containment_radii[:]
 
-    shm_fov = shared_memory.SharedMemory(create=True, size=experiment_fov_filter.nbytes)
-    shared_fov = np.ndarray(
-        experiment_fov_filter.shape,
-        dtype=experiment_fov_filter.dtype,
-        buffer=shm_fov.buf,
-    )
-    shared_fov[:] = experiment_fov_filter[:]
-
     shm_vecs = shared_memory.SharedMemory(create=True, size=position_vecs.nbytes)
     shared_vecs = np.ndarray(
         position_vecs.shape, dtype=position_vecs.dtype, buffer=shm_vecs.buf
     )
     shared_vecs[:] = position_vecs[:]
 
+    # only send the pixels that are within the experiment fov
+    # the filter is inverted here because it is used as a mask
+    # for healpy maps later on
     active_pixels = pixel_map[~experiment_fov_filter]
     subsets = np.array_split(active_pixels, nworkers)
 
     # boolean arrays to specify which subsets to iterate over
     # this is done to maintain the same dimensions as the original map for the same nside
-    filters: list[ndarrbool] = [np.isin(pixel_map, subset) for subset in subsets]
 
     input_args = [
         (
             nside,
             pixel_map,
-            filter,
+            subset,
             shm_original_map.name,
             original_map.shape,
             original_map.dtype,
             shm_radii.name,
             psf_containment_radii.shape,
             psf_containment_radii.dtype,
-            shm_fov.name,
-            experiment_fov_filter.shape,
-            experiment_fov_filter.dtype,
             shm_vecs.name,
             position_vecs.shape,
             position_vecs.dtype,
         )
-        for filter in filters
+        for subset in subsets
     ]
 
     with mp.Pool(processes=nworkers) as pool:
@@ -292,10 +272,8 @@ def smooth_map(
     # gc.collect()
     shm_original_map.close()
     shm_radii.close()
-    shm_fov.close()
     shm_original_map.unlink()
     shm_radii.unlink()
-    shm_fov.unlink()
     shm_vecs.close()
     shm_vecs.unlink()
 
