@@ -36,8 +36,8 @@ def main(
     ] = False,
     nside: Annotated[int, typer.Option("--nside", help="HEALPix nside")] = 1024,
     source_declination: Annotated[
-        float, typer.Option("--dec", help="Declination of the source")
-    ] = 22,
+        float | None, typer.Option("--dec", help="Declination of the source")
+    ] = None,
     declination_range_min: Annotated[
         float,
         typer.Option("--min-dec", help="Minimum declination from experiment's FOV"),
