@@ -120,11 +120,11 @@ def read_smoothed_map(
         outmaptree_metadata["stopmjd"] = iohd5["maptree"].attrs["stopmjd"]
         outmaptree_metadata["ntransits"] = iohd5["maptree"].attrs["ntransits"]
 
-        for bin_id in iohd5["maptree"]["data"].keys():  # pyright: ignore
-            outmaptree_map_data[bin_id] = collections.OrderedDict(  # pyright: ignore
+        for bin_id in iohd5["maptree"]["data"].keys():  # pyright: ignore[reportIndexIssue]
+            outmaptree_map_data[bin_id] = collections.OrderedDict(
                 {
-                    "data": iohd5["maptree"]["data"][bin_id][:],  # pyright: ignore
-                    "bkg": iohd5["maptree"]["bkg"][bin_id][:],  # pyright: ignore
+                    "data": iohd5["maptree"]["data"][bin_id][:],
+                    "bkg": iohd5["maptree"]["bkg"][bin_id][:],
                 }
             )
     return outmaptree_metadata, outmaptree_map_data
