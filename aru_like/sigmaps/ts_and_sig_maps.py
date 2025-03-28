@@ -157,7 +157,7 @@ def get_significance_map(
     return significance_masked
 
 
-def save_processed_map(
+def save_skymap(
     path_to_file: Path,
     ts_map: MaskedSkyMap,
     fov_filter: ndarrbool,
@@ -167,6 +167,17 @@ def save_processed_map(
     overwrite: bool = True,
     skymap_type: str = "TS",
 ) -> None:
+    """Save an aru processed skymap to a file for easy retrieval later.
+
+    :param path_to_file: Location of where to store the map.
+    :param ts_map: Skymap to store [TS or significance]
+    :param fov_filter: Sky filter to account the experiment's FOV.
+    :param start_mjd: Starting observation time [MJD].
+    :param stop_mjd: Stopping observation time [MJD].
+    :param transits: Number of transits in the observation time.
+    :param overwrite: If enabled overwrites an already existing file.
+    :param skymap_type: Specify the map type (TS or significance), default TS.
+    """
     from datetime import datetime
 
     from astropy.io import fits
