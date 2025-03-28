@@ -1,4 +1,3 @@
-import collections
 from pathlib import Path
 
 import healpy as hp
@@ -159,92 +158,54 @@ def get_significance_map(
 
 
 def save_processed_map(
-    processed_map: MaskedSkyMap,
-    map_label: str,
-    maptree_metadata: collections.OrderedDict[str, float],
-    output_file_path: Path,
-    overwrite: bool = False,
+    path_to_file: Path,
+    ts_map: MaskedSkyMap,
+    fov_filter: ndarrbool,
+    start_mjd: float,
+    stop_mjd: float,
+    transits: float,
+    overwrite: bool = True,
+    skymap_type: str = "TS",
 ) -> None:
-    """Save the processed TS or significance map for easy access later on
-
-    :param processed_map: processed map in the format of a numpy arra
-    :param map_label: label for which map to use
-    :param maptree_metadata: metadata for the map (ts or significance) with details of the
-    observation period
-    :param output_file_path: path to the output file
-    :param overwrite: if True, the file will be overwritten if it already exists
-    """
-
     from datetime import datetime
 
     from astropy.io import fits
 
-    now = datetime.now()
-
-    # TODO: check for the correct alignment of keys and values (not dire for anything aside
-    # startmjd, stopmjd, and transits, but necesserary)
-    FITS_COMMENT: str = "FITS (Flexible Image Transport System) format is defined in 'Astronomy and Astrophysics', volume 376, page 359; bibcode: 2001A&A...376..359H"
-
-    primary_keys: list[str] = [
-        "COMMENT",
-        "COMMENT",
-        "DATE",
-        "STARTMJD",
-        "STOPMJD",
-        "TOTDUR",
-        "MAPTYPE",
-        "EPOCH",
-        "MAPFILETYPE",
-    ]
-
-    primary_values: list[str | float] = [
-        FITS_COMMENT,
-        FITS_COMMENT,
-        f"{now}",
-        maptree_metadata["startmjd"],
-        maptree_metadata["stopmjd"],
-        maptree_metadata["ntransits"],
-        1.0,
-        "duration",
-        "unknown",
-    ]
-
-    primary_comments: list[str] = [
-        "file does conform to FITS standard",
-        "number of bits per data pixel",
-        "file creation date (YYYY-MM-DDTHH:MM:SS UT)",
-        "MJD of first event",
-        "MJD of last event",
-        "Total integration time [hours]",
-        "e.g. Skymap, Moonmap",
-        "e.g. J2000, current, J2016, B1950, etc.",
-        "e.g. standard, duration, integration",
-    ]
-
+    tsmap: MaskedSkyMap = hp.ma(ts_map)
+    tsmap.mask = fov_filter
     hp.fitsfunc.write_map(
-        output_file_path,
-        [processed_map.data],
-        column_names=[map_label],
-        column_units=["--"],
+        path_to_file,
+        [tsmap.data],
+        column_names=["TS" if skymap_type == "TS" else "Significance"],
+        column_units=["--" if skymap_type == "TS" else r"$\sigma$"],
         partial=False,
-        nest=False,
-        fits_IDL=True,
         overwrite=overwrite,
+        fits_IDL=True,
+        nest=False,
         coord="C",
-        dtype=np.float64,
+        dtype=np.float32,
     )
 
-    with fits.open(output_file_path, mode="update") as ihdu:
-        hdr = ihdu[0].header  # type: ignore
+    with fits.open(path_to_file, mode="update") as hdul:
+        primary_hdu = hdul[0]
+        header = primary_hdu.header
 
-        for i, key in enumerate(primary_keys):
-            val = primary_values[i]
-            comment = primary_comments[i]
+        header["SIMPLE"] = (True, "FITS (Flexible Image Transport System)")
+        header["BITPIX"] = (-32, "32-bit floating point")
+        header["NAXIS"] = (1, "Number of axes")
+        header["NAXIS1"] = (tsmap.shape[0], "Number of axes")
+        header["STARTMJD"] = (start_mjd, "Starting observation time [MJD]")
+        header["STOPMJD"] = (stop_mjd, "Stopping observation time [MJD]")
+        header["transits"] = (transits, "Number of transits")
+        header["NSIDE"] = (hp.npix2nside(tsmap.size), "Healpix nside")
+        header["ORDERING"] = ("RING", "Healpix ordering scheme (RING or NEST)")
+        header["COORDSYS"] = (
+            "C",
+            "Coordinate system (C for equatorial, G for galactic)",
+        )
+        header["DATE"] = (datetime.now().strftime("%Y-%m-%d"), "File creation date")
 
-            if key == "TOTDUR":
-                val = maptree_metadata["ntransits"] * 24.0
-
-            hdr[key] = (val, comment)
+    logger.info(f"Saved {path_to_file}")
 
 
 def display_ts_dist(
