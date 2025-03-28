@@ -94,7 +94,7 @@ def save_smoothed_map(
                 shape=data_map.shape,
                 compression="gzip",
                 compression_opts=4,
-                chunks=(1024,),
+                chunks=(hp.npix2nside(data_map.shape[0]),),
                 shuffle=True,
             )
             dset_data.attrs["Maptype"] = "Observation Counts"
@@ -105,7 +105,7 @@ def save_smoothed_map(
                 shape=data_map.shape,
                 compression="gzip",
                 compression_opts=4,
-                chunks=(1024,),
+                chunks=(hp.npix2nside(data_map.shape[0]),),
                 shuffle=True,
             )
 
