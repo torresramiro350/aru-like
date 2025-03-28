@@ -14,7 +14,7 @@ from aru_like.sigmaps import (
     get_loglike_map,
     get_significance_map,
     get_ts_map,
-    save_processed_map,
+    save_skymap,
 )
 from aru_like.typing import MaskedSkyMap, SkyMapContainer, ndarrbool
 
@@ -352,11 +352,14 @@ def main(
         experiment_fov_filter,
     )
 
-    save_processed_map(
+    save_skymap(
+        outdir / f"ts_skymap_{tsmap_name}_all_bins.fits.gz",
         ts_map_all,
-        "ts",
-        maptree_metadata=short_term_metadata,
-        output_file_path=outdir / f"ts_skymap_{tsmap_name}_all_bins.fits.gz",
+        fov_filter=experiment_fov_filter,
+        skymap_type="TS",
+        transits=short_term_metadata["ntransits"],
+        start_mjd=short_term_metadata["startmjd"],
+        stop_mjd=short_term_metadata["stopmjd"],
         overwrite=True,
     )
 
@@ -365,11 +368,14 @@ def main(
         ts_map_all, experiment_fov_filter, ndof_eff=len(bin_id_list)
     )
 
-    save_processed_map(
+    save_skymap(
+        outdir / f"sigmap_skymap_{tsmap_name}_all_bins.fits.gz",
         sigmap_all,
-        "significance",
-        maptree_metadata=short_term_metadata,
-        output_file_path=outdir / f"sigmap_skymap_{tsmap_name}_all_bins.fits.gz",
+        fov_filter=experiment_fov_filter,
+        skymap_type="TS",
+        transits=short_term_metadata["ntransits"],
+        start_mjd=short_term_metadata["startmjd"],
+        stop_mjd=short_term_metadata["stopmjd"],
         overwrite=True,
     )
 
