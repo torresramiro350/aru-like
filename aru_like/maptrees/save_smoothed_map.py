@@ -66,7 +66,9 @@ def save_smoothed_map(
     logger.info(
         f"Saving smoothed maptree to {outdir / f'{output_maptree_name}_smoothed.hd5'}"
     )
-    with h5py.File(outdir / f"{output_maptree_name}_smoothed.hd5", "w") as iohd5:
+    with h5py.File(
+        outdir / f"{output_maptree_name}_smoothed.hd5", "w", libver="latest"
+    ) as iohd5:
         outmaptree = iohd5.create_group("maptree")
 
         outmaptree.attrs["nside"] = maptree_metadata["nside"]
@@ -86,8 +88,28 @@ def save_smoothed_map(
             bkg_map: MaskedSkyMap = hp.ma(maptree_map_data[bin_id]["bkg"])
             bkg_map.mask = experiment_fov_filter
 
-            outdata.create_dataset(bin_id, data=data_map, compression="gzip")
-            outdatabkg.create_dataset(bin_id, data=bkg_map, compression="gzip")
+            dset_data = outdata.create_dataset(
+                bin_id,
+                data=data_map,
+                shape=data_map.shape,
+                compression="gzip",
+                compression_opts=4,
+                chunks=(1024,),
+                shuffle=True,
+            )
+            dset_data.attrs["Maptype"] = "Observation Counts"
+
+            dset_bkg = outdatabkg.create_dataset(
+                bin_id,
+                data=bkg_map,
+                shape=data_map.shape,
+                compression="gzip",
+                compression_opts=4,
+                chunks=(1024,),
+                shuffle=True,
+            )
+
+            dset_bkg.attrs["Maptype"] = "Background Counts"
 
 
 def read_smoothed_map(
