@@ -188,7 +188,7 @@ def save_skymap(
         path_to_file,
         [tsmap.data],
         column_names=["TS" if skymap_type == "TS" else "Significance"],
-        column_units=["--" if skymap_type == "TS" else r"$\sigma$"],
+        column_units=["--" if skymap_type == "TS" else "sigmas"],
         partial=False,
         overwrite=overwrite,
         fits_IDL=True,
