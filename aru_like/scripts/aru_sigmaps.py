@@ -7,7 +7,7 @@ import typer
 from tqdm import tqdm
 from typing_extensions import Annotated
 
-from aru_like.logging import get_logger
+from aru_like.logging import logger
 from aru_like.maptrees import read_smoothed_map
 from aru_like.processing import get_exp_counts_map, get_fov_filter
 from aru_like.sigmaps import (
@@ -18,7 +18,7 @@ from aru_like.sigmaps import (
 )
 from aru_like.typing import MaskedSkyMap, SkyMapContainer, ndarrbool
 
-logger = get_logger(__name__)
+# logger = get_logger(__name__)
 
 app = typer.Typer(help="Generate the TS and significance sky maps")
 
@@ -229,6 +229,10 @@ def display_sig_map(
     fig.savefig(outdir / f"{outname}_2d.png", dpi=300)
 
 
+def _my_parser(analysis_bins: str) -> list[str]:
+    return analysis_bins.split()
+
+
 @app.command()
 def main(
     input_smoothed_map_short_term: Annotated[
@@ -237,12 +241,16 @@ def main(
     input_smoothed_map_long_term: Annotated[
         Path, typer.Argument(help="Path to long term smoothed map")
     ],
+    low_bins: Annotated[str, typer.Option(..., help="Low fHit bins")],
+    high_bins: Annotated[str, typer.Option(..., help="High fHit bins")],
     nside: Annotated[int, typer.Option(help="HEALPix nside")] = 1024,
     declination_range_min: Annotated[
-        float, typer.Option(help="Minimum declination from experiment's FOV")
+        float,
+        typer.Option("--min-dec", help="Minimum declination from experiment's FOV"),
     ] = -20.0,
     declination_range_max: Annotated[
-        float, typer.Option(help="Maximum declination from experiment's FOV")
+        float,
+        typer.Option("--max-dec", help="Maximum declination from experiment's FOV"),
     ] = 80.0,
     ra_coord: Annotated[
         float,
@@ -262,6 +270,12 @@ def main(
     transient catalog
     """
 
+    low_fhit_bins = low_bins.split()
+    high_fhit_bins = high_bins.split()
+
+    logger.info(f"Low fHit bins: {low_fhit_bins}")
+    logger.info(f"High fHit bins: {high_fhit_bins}")
+
     outdir.mkdir(parents=True, exist_ok=True)
 
     experiment_fov_filter = get_fov_filter(
@@ -280,8 +294,8 @@ def main(
 
     # NOTE: the boundaries of bin combination is bound to change depending on the
     # level of statistics
-    high_fhit_bins: list[str] = list(short_term_maptree.keys())[-4:]
-    low_fhit_bins: list[str] = list(short_term_maptree.keys())[:-4]
+    # high_fhit_bins: list[str] = list(short_term_maptree.keys())[-4:]
+    # low_fhit_bins: list[str] = list(short_term_maptree.keys())[:-4]
     for bin_id in tqdm(
         low_fhit_bins, total=len(low_fhit_bins), desc="Computing log-likelihood maps"
     ):
