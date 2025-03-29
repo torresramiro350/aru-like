@@ -229,10 +229,6 @@ def display_sig_map(
     fig.savefig(outdir / f"{outname}_2d.png", dpi=300)
 
 
-def _my_parser(analysis_bins: str) -> list[str]:
-    return analysis_bins.split()
-
-
 @app.command()
 def main(
     input_smoothed_map_short_term: Annotated[
@@ -294,8 +290,6 @@ def main(
 
     # NOTE: the boundaries of bin combination is bound to change depending on the
     # level of statistics
-    # high_fhit_bins: list[str] = list(short_term_maptree.keys())[-4:]
-    # low_fhit_bins: list[str] = list(short_term_maptree.keys())[:-4]
     for bin_id in tqdm(
         low_fhit_bins, total=len(low_fhit_bins), desc="Computing log-likelihood maps"
     ):
