@@ -18,10 +18,13 @@ logging.basicConfig(
                 color_system="auto",
                 theme=Theme(
                     {
+                        "logging.time": "bright_green",
                         "logging.level.info": "green",
                         "logging.level.warning": "yellow",
                         "logging.level.error": "red",
                         "logging.level.debug": "magenta",
+                        "filename": "bold bright_blue",
+                        "filepath": "grey66",
                     }
                 ),
             ),
