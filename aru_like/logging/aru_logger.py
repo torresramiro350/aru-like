@@ -23,8 +23,8 @@ logging.basicConfig(
                         "logging.level.warning": "bold yellow",
                         "logging.level.error": "bold red",
                         "logging.level.debug": "bold magenta",
-                        "filename": "bold bright_blue",
-                        "filepath": "grey66",
+                        "logging.path.filename": "bold bright_blue",
+                        "logging.path.directory": "grey66",
                     }
                 ),
             ),
