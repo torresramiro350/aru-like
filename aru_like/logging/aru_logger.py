@@ -18,7 +18,7 @@ logging.basicConfig(
                 color_system="auto",
                 theme=Theme(
                     {
-                        "logging.time": "bright_green",
+                        "logging.time": "bold #FFD700",
                         "logging.level.info": "bold green",
                         "logging.level.warning": "bold yellow",
                         "logging.level.error": "bold red",
