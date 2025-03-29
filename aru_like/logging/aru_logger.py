@@ -19,10 +19,10 @@ logging.basicConfig(
                 theme=Theme(
                     {
                         "logging.time": "bright_green",
-                        "logging.level.info": "green",
-                        "logging.level.warning": "yellow",
-                        "logging.level.error": "red",
-                        "logging.level.debug": "magenta",
+                        "logging.level.info": "bold green",
+                        "logging.level.warning": "bold yellow",
+                        "logging.level.error": "bold red",
+                        "logging.level.debug": "bold magenta",
                         "filename": "bold bright_blue",
                         "filepath": "grey66",
                     }
