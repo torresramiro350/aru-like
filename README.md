@@ -308,7 +308,7 @@ save_skymap(
     outdir / f"sigmap_skymap_{tsmap_name}_all_bins.fits.gz",
     sigmap_all,
     fov_filter=experiment_fov_filter,
-    skymap_type="TS",
+    skymap_type="significance",
     transits=short_term_metadata["ntransits"],
     start_mjd=short_term_metadata["startmjd"],
     stop_mjd=short_term_metadata["stopmjd"],
