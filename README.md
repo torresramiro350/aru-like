@@ -78,77 +78,93 @@ arumap --help
 
 ```python
 
-  experiment_fov_filter = get_fov_filter(
-      declination_range_min, declination_range_max, nside=nside
-  )
+import collections
+import multiprocessing as mp
+from pathlib import Path
 
-  logger.info("Reading maptree and response files")
-  maptree_metadata, maptree_data = load_maptree_data(maptree_infile)
+import numpy as np
+import typer
+from tqdm import tqdm
+from typing_extensions import Annotated
 
-  # TODO: Generate an example that operates over different declination bands (this is
-  # not applicable for LHAASO, but it is the case for the HAWC experiment)
-  # Need to perform the declination matching with the psf containment for the HAWC PSF
+from aru_like.logging import logger
+from aru_like.maptrees import load_maptree_data, save_smoothed_map
+from aru_like.processing import get_fov_filter
+from aru_like.response import get_psf_containment_radii
+from aru_like.smoothing import bkg_top_hat, smooth_map
+from aru_like.typing import SkyMapList, UnmaskedMaptreeContainer
 
-  # NOTE: for LHAASO the PSF is fit to the Crab, and this is used for all declination bins
-  # within the LHAASO FOV. In the case of HAWC, this is not the case, and the whole
-  # declination bin range must be computed
+experiment_fov_filter = get_fov_filter(
+    declination_range_min, declination_range_max, nside=nside
+)
 
-  # a bit of prepartion to smooth the map
-  # pixel_map = np.arange(hp.nside2npix(nside))
-  declination_containment = get_psf_containment_radii(
-      Path(response_infile), source_declination=source_declination
-  )
-  # NOTE: the smoothing for background maps is 5 degrees and it is the same for all bins
-  # so we only need one instance of it
+logger.info("Reading maptree and response files")
+maptree_metadata, maptree_data = load_maptree_data(maptree_infile)
 
-  # bkg_containment = np.deg2rad(np.full(pixel_map.size, 5))
-  bkg_containment = bkg_top_hat(5, nside)
+# TODO: Generate an example that operates over different declination bands (this is
+# not applicable for LHAASO, but it is the case for the HAWC experiment)
+# Need to perform the declination matching with the psf containment for the HAWC PSF
 
-  # store the smoothed map data
+# NOTE: for LHAASO the PSF is fit to the Crab, and this is used for all declination bins
+# within the LHAASO FOV. In the case of HAWC, this is not the case, and the whole
+# declination bin range must be computed
 
-  data_smoothed_maps: SkyMapList = {}
-  bkg_smoothed_maps: SkyMapList = {}
-  for bin_id in tqdm(
-      list(maptree_data.keys()),
-      total=len(list(maptree_data.keys())),
-      desc="Smoothing data map",
-  ):
-      data_smoothed_maps[bin_id] = smooth_map(
-          maptree_data[bin_id]["data"],
-          psf_containment_radii=np.deg2rad(declination_containment[bin_id]),
-          experiment_fov_filter=experiment_fov_filter,
-          nworkers=nworkers if nworkers is not None else mp.cpu_count(),
-      )
+# a bit of prepartion to smooth the map
+# pixel_map = np.arange(hp.nside2npix(nside))
+declination_containment = get_psf_containment_radii(
+    Path(response_infile), source_declination=source_declination
+)
+# NOTE: the smoothing for background maps is 5 degrees and it is the same for all bins
+# so we only need one instance of it
 
-  for bin_id in tqdm(
-      list(maptree_data.keys()),
-      total=len(list(maptree_data.keys())),
-      desc="Smoothing bkg map",
-  ):
-      bkg_smoothed_maps[bin_id] = smooth_map(
-          maptree_data[bin_id]["bkg"],
-          psf_containment_radii=bkg_containment,
-          experiment_fov_filter=experiment_fov_filter,
-          nworkers=nworkers if nworkers is not None else mp.cpu_count(),
-      )
+# bkg_containment = np.deg2rad(np.full(pixel_map.size, 5))
+bkg_containment = bkg_top_hat(5, nside)
 
-  smoothed_data: UnmaskedMaptreeContainer = collections.OrderedDict(
-      {
-          bin_id: {
-              "data": data_smoothed_maps[bin_id],
-              "bkg": bkg_smoothed_maps[bin_id],
-          }
-          for bin_id in maptree_data.keys()
-      }
-  )
+# store the smoothed map data
 
-  logger.info("Saving smoothed")
-  save_smoothed_map(
-      list(smoothed_data.keys()),
-      Path(maptree_infile).stem,
-      maptree_metadata,
-      smoothed_data,
-      experiment_fov_filter=experiment_fov_filter,
-      outdir=outdir,
-  )
+data_smoothed_maps: SkyMapList = {}
+bkg_smoothed_maps: SkyMapList = {}
+for bin_id in tqdm(
+    list(maptree_data.keys()),
+    total=len(list(maptree_data.keys())),
+    desc="Smoothing data map",
+):
+    data_smoothed_maps[bin_id] = smooth_map(
+        maptree_data[bin_id]["data"],
+        psf_containment_radii=np.deg2rad(declination_containment[bin_id]),
+        experiment_fov_filter=experiment_fov_filter,
+        nworkers=nworkers if nworkers is not None else mp.cpu_count(),
+    )
+
+for bin_id in tqdm(
+    list(maptree_data.keys()),
+    total=len(list(maptree_data.keys())),
+    desc="Smoothing bkg map",
+):
+    bkg_smoothed_maps[bin_id] = smooth_map(
+        maptree_data[bin_id]["bkg"],
+        psf_containment_radii=bkg_containment,
+        experiment_fov_filter=experiment_fov_filter,
+        nworkers=nworkers if nworkers is not None else mp.cpu_count(),
+    )
+
+smoothed_data: UnmaskedMaptreeContainer = collections.OrderedDict(
+    {
+        bin_id: {
+            "data": data_smoothed_maps[bin_id],
+            "bkg": bkg_smoothed_maps[bin_id],
+        }
+        for bin_id in maptree_data.keys()
+    }
+)
+
+logger.info("Saving smoothed")
+save_smoothed_map(
+    list(smoothed_data.keys()),
+    Path(maptree_infile).stem,
+    maptree_metadata,
+    smoothed_data,
+    experiment_fov_filter=experiment_fov_filter,
+    outdir=outdir,
+)
 ```
