@@ -3,8 +3,9 @@ from functools import cache
 import astropy.units as u
 import healpy as hp
 import numpy as np
-from numba import njit
+from my_smoothing import sum_array
 
+# from numba import njit
 from ..logging import get_logger
 from ..typing import ndarrbool, ndarrf64, ndarri64
 
@@ -82,7 +83,7 @@ def generate_filter(
     return np.isin(original_pixel_map, roi)
 
 
-@njit("float64(float64[:], int64[:])", nogil=True)
+# @njit("float64(float64[:], int64[:])", nogil=True)
 def sum_pixels_within_roi(hpx_map: ndarrf64 | ndarri64, roi: ndarri64) -> float:
     """Utility function to sum the counts of the pixels within a region of interest. The
     numba compiler is used to increase the speed of computations since there is no
@@ -92,7 +93,8 @@ def sum_pixels_within_roi(hpx_map: ndarrf64 | ndarri64, roi: ndarri64) -> float:
     :param roi: pixels within the region of interest
     :return: sum of the pixels within the region of interest
     """
-    return hpx_map[roi].sum()
+    # return hpx_map[roi].sum()
+    return sum_array(hpx_map[roi])
 
 
 def get_roi_pixels(
