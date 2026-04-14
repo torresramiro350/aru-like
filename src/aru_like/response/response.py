@@ -2,29 +2,40 @@ import collections
 from pathlib import Path
 
 import boost_histogram as bh
+import healpy as hp
 import numpy as np
 import uproot as up
 
-# from ..typing.types_catalog import ndarrbool, ndarrf64, ndarri64
 from ..typing import PsfContainmentContainer, ndarrf64, ndarri64
 
+# TODO: build a class that better organizes maptree and response function information
 
-def _get_declination_bin(lower_edges: ndarrf64, declination: ndarrf64) -> ndarri64:
+
+def build_radius_map(
+    nside: int, bin_radii: collections.OrderedDict[int, float], lower_edges: ndarrf64
+) -> ndarri64:
     """Get the declination bin for a given pixel declination
 
     :param lower_edges: lower edges of the declination bins
     :param declination: declination(s) of the pixel
     :return: declination bin(s)
     """
-    declination_bins_for_all_pixels: ndarri64 = (
-        np.searchsorted(lower_edges, declination, side="left") - 1
+    npix = hp.nside2npix(nside)
+    theta, _ = hp.pix2ang(nside, np.arange(npix))
+    declination_radians = np.pi / 2 - theta
+    lower_edges_rad = np.deg2rad(lower_edges)
+    dec_bin_idx: ndarri64 = (
+        np.searchsorted(lower_edges_rad, declination_radians, side="left") - 1
     )
+    dec_bin_idx = np.clip(dec_bin_idx, 0, len(lower_edges) - 1)
 
-    # all declinations beyond the field-of-view will be ignored in any case
-    # (those pixels will be masked)
-    declination_bins_for_all_pixels[declination_bins_for_all_pixels < 0] = 0
+    rad_per_bin_deg = np.array([bin_radii[i] for i in range(len(lower_edges))])
+    rad_per_bin_radian = np.deg2rad(rad_per_bin_deg)
 
-    return declination_bins_for_all_pixels
+    # full sky map
+    radius_map_radian = rad_per_bin_radian[dec_bin_idx]
+
+    return radius_map_radian
 
 
 def _compute_quantile_from_hist(
@@ -138,6 +149,5 @@ def get_psf_containment_radii(
                 response_data[bin_id][dec_bin] = _compute_quantile_from_hist(
                     psf_hist, containment_radii_level=containment_radii_level
                 )
-                # response_data[bin_id][dec_bin] = psf_hist_containment_radius
 
         return response_data
