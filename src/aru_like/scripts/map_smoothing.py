@@ -47,7 +47,14 @@ def main(
     nworkers: Annotated[
         int,
         typer.Option(
-            "--nworkers", help="Number of workers used for the processing of the map"
+            "--nworkers", help="Number of OpenMP threads for smoothing (default: 1)"
+        ),
+    ] = 1,
+    nworkers_load: Annotated[
+        int,
+        typer.Option(
+            "--nworkers-load",
+            help="Number of workers for loading the maptree (default: 1)",
         ),
     ] = 1,
 ) -> None:
@@ -63,7 +70,7 @@ def main(
     generate_outdir(outdir)
 
     logger.info("Reading maptree and response files")
-    maptree_metadata, maptree_data = load_maptree_data(maptree_infile, nworkers)
+    maptree_metadata, maptree_data = load_maptree_data(maptree_infile, nworkers_load)
 
     # TODO: Generate an example that operates over different declination bands (this is
     # not applicable for LHAASO, but it is the case for the HAWC experiment)
