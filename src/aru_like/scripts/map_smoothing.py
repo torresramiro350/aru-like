@@ -1,6 +1,7 @@
-import collections
 from pathlib import Path
 
+import h5py
+import healpy as hp
 import numpy as np
 import typer
 from tqdm import tqdm
@@ -8,11 +9,9 @@ from typing_extensions import Annotated
 
 from aru_like import get_num_threads, set_num_threads
 from aru_like.logging import logger
-from aru_like.maptrees import load_maptree_data, save_smoothed_map
-from aru_like.processing import get_fov_filter
-from aru_like.response import get_psf_containment_radii
+from aru_like.maptrees import load_maptree_data, write_smoothed_map
+from aru_like.response import get_all_dec_bins, get_psf_containment_radii
 from aru_like.smoothing import smooth_map
-from aru_like.typing import SkyMapList, UnmaskedMaptreeContainer
 
 app = typer.Typer(help="Smoothing map example")
 
@@ -63,12 +62,6 @@ def main(
     # generate the output directory to store the results
     generate_outdir(outdir)
 
-    # get the experiment fov filter which is defined by the reported minimum and maximum
-    # declination bands
-    experiment_fov_filter = get_fov_filter(
-        declination_range_min, declination_range_max, nside=nside
-    )
-
     logger.info("Reading maptree and response files")
     maptree_metadata, maptree_data = load_maptree_data(maptree_infile, nworkers)
 
@@ -77,61 +70,74 @@ def main(
     # Need to perform the declination matching with the psf containment for the HAWC PSF
 
     # a bit of prepartion to smooth the map
-    declination_containment = get_psf_containment_radii(
-        Path(response_infile), source_declination=source_declination
+    radii_per_dec, lower_edges = get_psf_containment_radii(
+        Path(response_infile),
+        source_declination=source_declination,
+        nside=hp.npix2nside(maptree_data[list(maptree_data.keys())[0]]["data"].size),
     )
-
-    data_smoothed_maps: SkyMapList = {}
-    bkg_smoothed_maps: SkyMapList = {}
 
     # NOTE: for LHAASO the PSF is fit to the Crab, and this is used for all
     # declination bins within the LHAASO FOV. In the case of HAWC, this is not
     # the case, and the whole declination bin range must be computed
-    for bin_id in tqdm(
-        list(maptree_data.keys()),
-        total=len(list(maptree_data.keys())),
-        desc="Smoothing data map",
-    ):
-        data_smoothed_maps[bin_id] = smooth_map(
-            maptree_data[bin_id]["data"],
-            roi_radius=np.deg2rad(declination_containment[bin_id]),
-            dec_min=np.deg2rad(declination_range_min),
-            dec_max=np.deg2rad(declination_range_max),
-        )
+    with h5py.File(
+        outdir / f"{Path(maptree_infile).stem}_smoothed.hd5", "w", libver="latest"
+    ) as iohd5:
+        outmaptree = iohd5.create_group("maptree")
+        obs_group = outmaptree.create_group("data")
+        bkg_group = outmaptree.create_group("bkg")
 
-    # NOTE: the smoothing for background maps is 5 degrees and it is the same
-    # for all bins to ensure equal bin exposure
-    for bin_id in tqdm(
-        list(maptree_data.keys()),
-        total=len(list(maptree_data.keys())),
-        desc="Smoothing bkg map",
-    ):
-        bkg_smoothed_maps[bin_id] = smooth_map(
-            maptree_data[bin_id]["bkg"],
-            roi_radius=np.deg2rad(5),
-            dec_min=np.deg2rad(declination_range_min),
-            dec_max=np.deg2rad(declination_range_max),
-        )
+        outmaptree.attrs["nside"] = maptree_metadata["nside"]
+        outmaptree.attrs["startmjd"] = maptree_metadata["startmjd"]
+        outmaptree.attrs["stopmjd"] = maptree_metadata["stopmjd"]
+        outmaptree.attrs["ntransits"] = maptree_metadata["ntransits"]
 
-    smoothed_data: UnmaskedMaptreeContainer = collections.OrderedDict(
-        {
-            bin_id: {
-                "data": data_smoothed_maps[bin_id],
-                "bkg": bkg_smoothed_maps[bin_id],
-            }
-            for bin_id in maptree_data.keys()
-        }
-    )
+        for bin_id in tqdm(
+            list(maptree_data.keys()),
+            total=len(list(maptree_data.keys())),
+            desc="Smoothing data and background maps",
+        ):
+            entry = maptree_data[bin_id]
+            # NOTE: compute psf map on the fly (avoids high memory usage)
+            if source_declination is None:
+                all_dec_bins = get_all_dec_bins(
+                    hp.npix2nside(maptree_data[bin_id]["data"].size), lower_edges
+                )
+                psf_radius_map = radii_per_dec[bin_id][all_dec_bins]
+            else:
+                psf_radius_map = radii_per_dec[bin_id]
 
-    logger.info("Saving smoothed")
-    save_smoothed_map(
-        list(smoothed_data.keys()),
-        Path(maptree_infile).stem,
-        maptree_metadata,
-        smoothed_data,
-        experiment_fov_filter=experiment_fov_filter,
-        outdir=outdir,
-    )
+            smoothed_data = smooth_map(
+                entry["data"],
+                roi_radius=psf_radius_map,  # ty:ignore[invalid-argument-type]
+                dec_min=np.deg2rad(declination_range_min),
+                dec_max=np.deg2rad(declination_range_max),
+            )
+
+            write_smoothed_map(
+                bin_id,
+                obs_group,
+                smoothed_data,
+                data_attrs={"Maptype": "Observation Counts (Smoothed)"},
+            )
+            del smoothed_data
+
+            smoothed_bkg = smooth_map(
+                entry["bkg"],
+                roi_radius=np.deg2rad(5.0),
+                dec_min=np.deg2rad(declination_range_min),
+                dec_max=np.deg2rad(declination_range_max),
+            )
+            write_smoothed_map(
+                bin_id,
+                bkg_group,
+                smoothed_bkg,
+                data_attrs={"Maptype": "Background Counts (Smoothed)"},
+            )
+            del smoothed_bkg
+
+            del maptree_data[bin_id]
+
+    logger.info("Smoothing completed successfully.")
 
 
 # if __name__ == "__main__":

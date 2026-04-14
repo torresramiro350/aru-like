@@ -5,111 +5,33 @@ import h5py
 import healpy as hp
 
 from ..logging import get_logger
-from ..typing import (
-    MaptreeContainer,
-    MaptreeMetadataContainer,
-    MaskedSkyMap,
-    UnmaskedMaptreeContainer,
-    ndarrbool,
-)
+from ..typing import MaptreeContainer, MaptreeMetadataContainer, ndarrf64
 
 logger = get_logger(__name__)
 
 
-def save_smoothed_map(
-    analysis_bins: list[str],
-    output_maptree_name: str,
-    maptree_metadata: MaptreeMetadataContainer,
-    maptree_map_data: UnmaskedMaptreeContainer,
-    experiment_fov_filter: ndarrbool,
-    outdir: Path,
+def write_smoothed_map(
+    bin_id: str, data_group: h5py.Group, map_data: ndarrf64, data_attrs: dict
 ) -> None:
-    """Load the simulated maps for different region of interests and add them to the
-    original maptree which is later saved to an hd5 file
+    """Organize a skymap into an HDF5 dataset
 
-    :param analysis_bins: list of analysis bins
-    :param output_maptree_name: name of the maptree
-    :param maptree_metadata: metadata for the maptree that specifies the information for
-    time of observations, duration, etc.
-    :param experiment_fov_filter: specify the mask that specifies which pixels are to
-    be ignored for the analysis
-    :param outdir: path to the output directory
-
-    Example usage:
-
-    >>> maptree_metadata = collections.OrderedDict(
-    ...     {
-    ...         "nside": 1024,
-    ...         "startmjd": 0,
-    ...         "stopmjd": 0,
-    ...         "ntransits": 0,
-    ...     }
-    ... )
-    >>> maptree_map_data = collections.OrderedDict(
-    ...     {
-    ...         "0": {"data": [0.0, 0.0], "bkg": [0.1, 0.2]},
-    ...         "1": {"data": [1, 0], "bkg": [0.2, 0.1]},
-    ...     }
-    ... )
-    >>> filter = generate_filter(1024, -26.0, 64.0)
-    >>> save_smoothed_map(
-    ...     ["0", "1"],
-    ...     "test_maptree",
-    ...     maptree_metadata=maptree_metadata,
-    ...     maptree_map_data=maptree_map_data,
-    ...     experiment_fov_filter=filter,
-    ...     outdir=Path.cwd(),
-    ... )
+    :param bin_id: Analysis bin id
+    :param data_group: Data group (observation or background)
+    :param map_data: Skymap data
+    :param data_attrs: Attributes to identify the skymap
     """
-    from tqdm import tqdm
 
-    logger.info(
-        f"Saving smoothed maptree to {outdir / f'{output_maptree_name}_smoothed.hd5'}"
+    dset_data = data_group.create_dataset(
+        bin_id,
+        data=map_data,
+        shape=map_data.shape,
+        compression="gzip",
+        compression_opts=4,
+        chunks=(hp.npix2nside(map_data.shape[0]),),
+        shuffle=True,
     )
-    with h5py.File(
-        outdir / f"{output_maptree_name}_smoothed.hd5", "w", libver="latest"
-    ) as iohd5:
-        outmaptree = iohd5.create_group("maptree")
-
-        outmaptree.attrs["nside"] = maptree_metadata["nside"]
-        outmaptree.attrs["startmjd"] = maptree_metadata["startmjd"]
-        outmaptree.attrs["stopmjd"] = maptree_metadata["stopmjd"]
-        outmaptree.attrs["ntransits"] = maptree_metadata["ntransits"]
-
-        outdata = outmaptree.create_group("data")
-        outdatabkg = outmaptree.create_group("bkg")
-
-        for bin_id in tqdm(
-            analysis_bins, total=len(analysis_bins), desc=" Writing analysis bins"
-        ):
-            # mask the arrays to avoid pixels that are outside of the fov of the experiment
-            data_map: MaskedSkyMap = hp.ma(maptree_map_data[bin_id]["data"])
-            data_map.mask = experiment_fov_filter
-            bkg_map: MaskedSkyMap = hp.ma(maptree_map_data[bin_id]["bkg"])
-            bkg_map.mask = experiment_fov_filter
-
-            dset_data = outdata.create_dataset(
-                bin_id,
-                data=data_map,
-                shape=data_map.shape,
-                compression="gzip",
-                compression_opts=4,
-                chunks=(hp.npix2nside(data_map.shape[0]),),
-                shuffle=True,
-            )
-            dset_data.attrs["Maptype"] = "Observation Counts"
-
-            dset_bkg = outdatabkg.create_dataset(
-                bin_id,
-                data=bkg_map,
-                shape=data_map.shape,
-                compression="gzip",
-                compression_opts=4,
-                chunks=(hp.npix2nside(data_map.shape[0]),),
-                shuffle=True,
-            )
-
-            dset_bkg.attrs["Maptype"] = "Background Counts"
+    for key, val in data_attrs.items():
+        dset_data.attrs[key] = val
 
 
 def read_smoothed_map(

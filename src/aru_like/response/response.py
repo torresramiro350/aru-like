@@ -8,34 +8,22 @@ import uproot as up
 
 from ..typing import PsfContainmentContainer, ndarrf64, ndarri64
 
-# TODO: build a class that better organizes maptree and response function information
 
-
-def build_radius_map(
-    nside: int, bin_radii: collections.OrderedDict[int, float], lower_edges: ndarrf64
-) -> ndarri64:
+def get_all_dec_bins(nside: int, lower_edges: ndarrf64) -> ndarri64:
     """Get the declination bin for a given pixel declination
 
     :param lower_edges: lower edges of the declination bins
     :param declination: declination(s) of the pixel
-    :return: declination bin(s)
+    :return: skymap with PSF containment radius at each pixel
     """
     npix = hp.nside2npix(nside)
     theta, _ = hp.pix2ang(nside, np.arange(npix))
-    declination_radians = np.pi / 2 - theta
-    lower_edges_rad = np.deg2rad(lower_edges)
-    dec_bin_idx: ndarri64 = (
-        np.searchsorted(lower_edges_rad, declination_radians, side="left") - 1
-    )
-    dec_bin_idx = np.clip(dec_bin_idx, 0, len(lower_edges) - 1)
+    dec_rad = np.pi / 2 - theta
+    dec_deg = np.rad2deg(dec_rad)
+    bin_idx = np.searchsorted(lower_edges, dec_deg, side="right") - 1
+    bin_idx = np.clip(bin_idx, 0, len(lower_edges) - 1)
 
-    rad_per_bin_deg = np.array([bin_radii[i] for i in range(len(lower_edges))])
-    rad_per_bin_radian = np.deg2rad(rad_per_bin_deg)
-
-    # full sky map
-    radius_map_radian = rad_per_bin_radian[dec_bin_idx]
-
-    return radius_map_radian
+    return bin_idx
 
 
 def _compute_quantile_from_hist(
@@ -52,17 +40,6 @@ def _compute_quantile_from_hist(
     :param single_source_declination: if True, will return a single dec bin
     :return: PSF containment radius for each bin for all declination bins or a single
     dec bin, if specified
-
-    Example usage:
-
-    # the histogram is loaded via the module `boost_histogram`
-    >>> psf_hist = bh.Histogram(
-    ...     bh.axis.Variable([0.1, 0.2, 0.3, 0.4, 0.5, 0.6])
-    ... )
-
-    >>> psf_quantile_radius = compute_quantile_from_hist(
-    ...     psf_hist, containment_radii_level=0.68
-    ... )
     """
 
     from scipy.interpolate import interp1d
@@ -88,7 +65,7 @@ def get_psf_containment_radii(
     nside: int = 1024,
     containment_radii_level: float = 0.68,
     source_declination: float | None = None,
-) -> PsfContainmentContainer:
+) -> PsfContainmentContainer | tuple[PsfContainmentContainer, ndarrf64]:
     """Load the information from the experiment's response function and find
     the corresponding containment for all pixels within the field of view of the
     experiment.
@@ -114,6 +91,7 @@ def get_psf_containment_radii(
             )
 
         lower_edges: ndarrf64 = f["DecBins/lowerEdge"].array(library="np")
+        # upper_edges: ndarrf64 = f["DecBins/upperEdge"].array(library="np")
 
         # read the PSF for different declination bins
         response_data: PsfContainmentContainer = collections.OrderedDict()
@@ -129,15 +107,17 @@ def get_psf_containment_radii(
 
                 # NOTE: generate an array assuming for each analysis bin the same
                 # psf containment radius
-                response_data[bin_id] = _compute_quantile_from_hist(
-                    psf_hist, containment_radii_level=containment_radii_level
+                response_data[bin_id] = np.deg2rad(
+                    _compute_quantile_from_hist(
+                        psf_hist, containment_radii_level=containment_radii_level
+                    )
                 )
 
             return response_data
 
         response_data: PsfContainmentContainer = collections.OrderedDict()
         for bin_id in analysis_bins:
-            response_data[bin_id] = collections.OrderedDict()
+            response_data[bin_id] = np.zeros(lower_edges.size)
             for dec_bin, _ in enumerate(lower_edges):
                 bin_name = str(bin_id).zfill(2) if _is_numeric_name else bin_id
                 dec_bin_name = str(dec_bin).zfill(2)
@@ -146,8 +126,10 @@ def get_psf_containment_radii(
                     f"dec_{dec_bin_name}/nh_{bin_name}/PSF_dec{dec_bin}_nh{bin_id}"
                 ].to_boost()
 
-                response_data[bin_id][dec_bin] = _compute_quantile_from_hist(
-                    psf_hist, containment_radii_level=containment_radii_level
+                response_data[bin_id][dec_bin] = np.deg2rad(
+                    _compute_quantile_from_hist(
+                        psf_hist, containment_radii_level=containment_radii_level
+                    )
                 )
 
-        return response_data
+        return response_data, lower_edges
