@@ -91,18 +91,18 @@ def get_psf_containment_radii(
     """
 
     _is_numeric_name: bool = False
-    with up.open(response_file, handler=up.MemmapSource) as ioresponse:  # pyright: ignore
-        if ioresponse.get("AnalysisBins/id", None) is not None:
+    with up.open(response_file, handler=up.MemmapSource) as f:
+        if f.get("AnalysisBins/id", None) is not None:
             analysis_bins: list[str] = (
-                ioresponse["AnalysisBins/id"].array(library="np").astype(str).tolist()
+                f["AnalysisBins/id"].array(library="np").astype(str).tolist()
             )
             _is_numeric_name = True
         else:
             analysis_bins = (
-                ioresponse["AnalysisBins/name"].array(library="np").astype(str).tolist()  # pyright: ignore
+                f["AnalysisBins/name"].array(library="np").astype(str).tolist()
             )
 
-        lower_edges: ndarrf64 = ioresponse["DecBins/lowerEdge"].array(library="np")
+        lower_edges: ndarrf64 = f["DecBins/lowerEdge"].array(library="np")
 
         # read the PSF for different declination bins
         response_data: PsfContainmentContainer = collections.OrderedDict()
@@ -112,7 +112,7 @@ def get_psf_containment_radii(
                 bin_name = str(bin_id).zfill(2) if _is_numeric_name else bin_id
                 dec_bin_name = str(dec_bin).zfill(2)
 
-                psf_hist: bh.Histogram = ioresponse[
+                psf_hist: bh.Histogram = f[
                     f"dec_{dec_bin_name}/nh_{bin_name}/PSF_dec{dec_bin}_nh{bin_id}"
                 ].to_boost()
 
@@ -126,18 +126,18 @@ def get_psf_containment_radii(
 
         response_data: PsfContainmentContainer = collections.OrderedDict()
         for bin_id in analysis_bins:
-            psf_hist_containment_radius = collections.OrderedDict()
+            response_data[bin_id] = collections.OrderedDict()
             for dec_bin, _ in enumerate(lower_edges):
                 bin_name = str(bin_id).zfill(2) if _is_numeric_name else bin_id
                 dec_bin_name = str(dec_bin).zfill(2)
 
-                psf_hist: bh.Histogram = ioresponse[
+                psf_hist: bh.Histogram = f[
                     f"dec_{dec_bin_name}/nh_{bin_name}/PSF_dec{dec_bin}_nh{bin_id}"
                 ].to_boost()
 
-                psf_hist_containment_radius[dec_bin_name] = _compute_quantile_from_hist(
+                response_data[bin_id][dec_bin] = _compute_quantile_from_hist(
                     psf_hist, containment_radii_level=containment_radii_level
                 )
-                response_data[bin_id][dec_bin_name] = psf_hist_containment_radius
+                # response_data[bin_id][dec_bin] = psf_hist_containment_radius
 
         return response_data
