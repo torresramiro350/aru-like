@@ -6,14 +6,13 @@ import typer
 from tqdm import tqdm
 from typing_extensions import Annotated
 
+from aru_like import get_num_threads, set_num_threads
 from aru_like.logging import logger
 from aru_like.maptrees import load_maptree_data, save_smoothed_map
 from aru_like.processing import get_fov_filter
 from aru_like.response import get_psf_containment_radii
 from aru_like.smoothing import smooth_map
 from aru_like.typing import SkyMapList, UnmaskedMaptreeContainer
-
-# logger = get_logger(__name__)
 
 app = typer.Typer(help="Smoothing map example")
 
@@ -47,13 +46,19 @@ def main(
     ] = 80,
     outdir: Annotated[Path, typer.Option(help="Path to output directory")] = Path.cwd(),
     nworkers: Annotated[
-        int | None, typer.Option("--nworkers", help="Number of workers")
-    ] = None,
+        int,
+        typer.Option(
+            "--nworkers", help="Number of workers used for the processing of the map"
+        ),
+    ] = 1,
 ) -> None:
     """Perform top-hat smoothing over a counts maptree (using the format of wide-field-of
     view gamma-ray observatories) using the 68% containment of the detector's response
     function as the radius of the hat.
     """
+
+    set_num_threads(nworkers)
+    logger.info(f"Will run smoothing with {get_num_threads()}")
 
     # generate the output directory to store the results
     generate_outdir(outdir)
@@ -65,7 +70,7 @@ def main(
     )
 
     logger.info("Reading maptree and response files")
-    maptree_metadata, maptree_data = load_maptree_data(maptree_infile)
+    maptree_metadata, maptree_data = load_maptree_data(maptree_infile, nworkers)
 
     # TODO: Generate an example that operates over different declination bands (this is
     # not applicable for LHAASO, but it is the case for the HAWC experiment)
@@ -78,6 +83,7 @@ def main(
 
     data_smoothed_maps: SkyMapList = {}
     bkg_smoothed_maps: SkyMapList = {}
+
     # NOTE: for LHAASO the PSF is fit to the Crab, and this is used for all
     # declination bins within the LHAASO FOV. In the case of HAWC, this is not
     # the case, and the whole declination bin range must be computed

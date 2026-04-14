@@ -32,6 +32,14 @@ const double UNSEEN = Healpix_undef;
 inline double dec_to_theta(double dec_rad) { return M_PI_2 - dec_rad; }
 inline double theta_to_dec(double theta) { return M_PI_2 - theta; }
 
+void set_opm_threads(int n) {
+  if (n > 0) {
+    omp_set_num_threads(n);
+  }
+}
+
+int get_omp_threads() { return omp_get_max_threads(); }
+
 py::array_t<double> tophat_smooth_fixed(py ::array_t<double> map_in,
                                         double radius_rad, double dec_min_rad,
                                         double dec_max_rad) {
@@ -194,6 +202,10 @@ py::array_t<double> top_hat_smooth(py::array_t<double> map_in,
 
 PYBIND11_MODULE(top_hat_smooth, m) {
   m.doc() = "HEALPix top-hat smoothing kernel";
+  m.def("set_num_threads", &set_opm_threads, py::arg("n"),
+        "Set the number of OpenMP threads.");
+  m.def("get_num_threads", &get_omp_threads,
+        "Get the number of OpenMP threads.");
   m.def(
       "smooth", &top_hat_smooth, py::arg("map_in"), py::arg("radius_rad"),
       py::arg("dec_min_rad"), py::arg("dec_max_rad"),
