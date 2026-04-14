@@ -2,7 +2,6 @@ import collections
 from pathlib import Path
 
 import boost_histogram as bh
-import healpy as hp
 import numpy as np
 import uproot as up
 
@@ -55,26 +54,22 @@ def _compute_quantile_from_hist(
     ... )
     """
 
-    from scipy.stats import rv_histogram
+    from scipy.interpolate import interp1d
 
-    hist_dist = rv_histogram(psf_hist.to_numpy())
-    quantile: float = hist_dist.ppf(containment_radii_level)
+    if not isinstance(psf_hist, bh.Histogram):
+        raise TypeError(f"Expected a histogram but got {type(psf_hist).__name__}")
 
-    # pdf: ndarrf64 = psf_hist.values() / psf_hist.values().sum()
-    # ecdf = np.cumsum(pdf, dtype=np.float64)  # empirical CDF
-    #
-    # # let's make an interpolating function so that we can get closer (more accurate)
-    # interp_func = interp1d(psf_hist.axes[0].centers, ecdf, kind="linear")
-    # interp_xvals = np.linspace(
-    #     psf_hist.axes[0].centers[0], psf_hist.axes[0].centers[-1], 500
-    # )
-    # interp_quant_idx = np.argmin(
-    #     abs(interp_func(interp_xvals) - containment_radii_level)
-    # )
+    pdf = psf_hist.values() / psf_hist.values().sum()
+    ecdf = np.cumsum(pdf)
+    inv_cdf = interp1d(
+        ecdf,
+        psf_hist.axes[0].centers,
+        kind="linear",
+        bounds_error=False,
+        fill_value=(psf_hist.axes[0].centers[0], psf_hist.axes[0].centers[-1]),
+    )
 
-    # return interp_xvals[interp_quant_idx]
-
-    return quantile
+    return inv_cdf(containment_radii_level)
 
 
 def get_psf_containment_radii(
@@ -97,9 +92,6 @@ def get_psf_containment_radii(
 
     _is_numeric_name: bool = False
     with up.open(response_file, handler=up.MemmapSource) as ioresponse:  # pyright: ignore
-        # HAWC moved from the numeric definition specified by `id` to `name`
-        # LHAASO is still using this definition, however, so we check here for
-        # both cases to make the reading of the response file more general
         if ioresponse.get("AnalysisBins/id", None) is not None:
             analysis_bins: list[str] = (
                 ioresponse["AnalysisBins/id"].array(library="np").astype(str).tolist()
@@ -115,10 +107,6 @@ def get_psf_containment_radii(
         # read the PSF for different declination bins
         response_data: PsfContainmentContainer = collections.OrderedDict()
         if source_declination is not None:
-            # look for the crab
-            # we won't read the whole declination bins since the PSF is the same for
-            # all declinations for LHAASO
-            # response_data = collections.OrderedDict()
             dec_bin = np.searchsorted(lower_edges, source_declination, side="right") - 1
             for bin_id in analysis_bins:
                 bin_name = str(bin_id).zfill(2) if _is_numeric_name else bin_id
@@ -130,24 +118,15 @@ def get_psf_containment_radii(
 
                 # NOTE: generate an array assuming for each analysis bin the same
                 # psf containment radius
-                response_data[bin_id] = np.full(
-                    hp.nside2npix(nside),
-                    _compute_quantile_from_hist(
-                        psf_hist, containment_radii_level=containment_radii_level
-                    ),
-                    dtype=np.float64,
+                response_data[bin_id] = _compute_quantile_from_hist(
+                    psf_hist, containment_radii_level=containment_radii_level
                 )
 
             return response_data
 
-        # HAWC data format
-        # get declinations for all pixels in the sky
-        _, all_sky_decs = hp.pix2ang(
-            nside, np.arange(hp.nside2npix(nside)), lonlat=True
-        )
-        all_sky_declination = _get_declination_bin(lower_edges, all_sky_decs)
+        response_data: PsfContainmentContainer = collections.OrderedDict()
         for bin_id in analysis_bins:
-            decbins_containment: ndarrf64 = np.zeros_like(lower_edges, dtype=np.float64)
+            psf_hist_containment_radius = collections.OrderedDict()
             for dec_bin, _ in enumerate(lower_edges):
                 bin_name = str(bin_id).zfill(2) if _is_numeric_name else bin_id
                 dec_bin_name = str(dec_bin).zfill(2)
@@ -156,17 +135,9 @@ def get_psf_containment_radii(
                     f"dec_{dec_bin_name}/nh_{bin_name}/PSF_dec{dec_bin}_nh{bin_id}"
                 ].to_boost()
 
-                # response_data[(dec_bin, bin_id)] = compute_quantile_from_hist(
-                #     psf_hist, containment_radii_level=containment_radii_level
-                # )
-                decbins_containment[dec_bin] = _compute_quantile_from_hist(
+                psf_hist_containment_radius[dec_bin_name] = _compute_quantile_from_hist(
                     psf_hist, containment_radii_level=containment_radii_level
                 )
-            response_data[bin_id] = np.array(
-                [
-                    decbins_containment[sky_dec_bin]
-                    for sky_dec_bin in all_sky_declination
-                ]
-            )
+                response_data[bin_id][dec_bin_name] = psf_hist_containment_radius
 
         return response_data

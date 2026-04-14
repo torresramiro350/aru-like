@@ -1,3 +1,7 @@
+[build-system]
+requires = ["scikit-build-core", "pybind11"]
+build-backend = "scikit_build_core.build"
+
 [project]
 authors = [
   { name = "Ramiro Torres-Escobedo", email = "rtorrese@proton.me" },
@@ -8,39 +12,62 @@ version = "0.1.0"
 description = "A package for search of flaring activity in the TeV gamma-ray sky"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = [
-  "basedpyright>=1.24.0",
-  "boost-histogram>=1.5.0",
-  "colorama>=0.4.6",
-  "h5py>=3.12.1",
-  "healpy>=1.18.0",
-  "matplotlib>=3.10.0",
-  "numba>=0.61.0",
-  "numpy>=2.1.3",
-  "pathlib>=1.0.1",
-  "pybind11>=2.13.6",
-  "pyright>=1.1.392.post0",
-  "ruff>=0.9.2",
-  "scipy>=1.15.1",
-  "tqdm>=4.67.1",
-  "typer>=0.15.1",
-  "uproot>=5.5.1",
-]
 
-[build-system]
-requires = ["setuptools", "wheel", "pybind11"]
-build-backend = "setuptools.build_meta"
-
-[tool.setuptools.packages.find]
-where = ["."]
-# where = ["aru_like"]
 
 [project.scripts]
 smoothedmap = "aru_like.scripts.map_smoothing:app"
 arumap = "aru_like.scripts.aru_sigmaps:app"
 
-[tool.uv]
-environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
+[tool.pixi.workspace]
+
+channels = ["conda-forge"]
+platforms = ["osx-arm64", "linux-64"]
+version = "0.1.0"
+preview = ["pixi-build"]
+
+[tool.pixi.pypi-dependencies]
+numpy = ">=2.4.3,<3"
+scipy = ">=1.17.1,<2"
+uv = ">=0.11.6,<0.12"
+
+[tool.pixi.dependencies]
+scikit-build-core = ">=0.12.1,<0.13"
+matplotlib = ">=3.10.8,<4"
+astropy = ">=7.2.0,<8"
+cmake = ">=4.3.1,<5"
+ninja = ">=1.13.2,<2"
+cxx-compiler = ">=1.11.0,<2"
+healpy = ">=1.16,<1.19"
+healpix_cxx = ">=3.83,<4"
+cfitsio = ">=4.6.3,<5"
+pybind11 = ">=3.0.3,<4"
+python = "<3.13"
+hdf5 = ">=2.1.0,<3"
+boost-histogram = ">=1.7.2,<2"
+uproot = ">=5.7.3,<6"
+jupyter = ">=1.1.1,<2"
+tqdm = ">=4.67.3,<5"
+colorama = ">=0.4.6,<0.5"
+rich = ">=15.0.0,<16"
+typer = ">=0.24.1,<0.25"
+
+[tool.pixi.feature.dev.dependencies]
+ruff = ">=0.15.10,<0.16"
+ty = ">=0.0.29,<0.0.30"
+
+[tool.pixi.tasks]
+# use packages within pixi environment to build the package
+configure = "cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$CONDA_PREFIX"
+compdb = { cmd = "ln -sf build/compile_commands.json compile_commands.json", depends-on = [
+  "configure",
+] }
+build = { cmd = "cmake --build build --parallel", depends-on = ["compdb"] }
+install = "uv pip install . --no-build-isolation"
+dev = { depends-on = ["build", "install"] }
+
+[tool.pixi.environments]
+default = { features = [], solve-group = "default" }
+dev = { features = ["dev"], solve-group = "default" }
 
 [tool.ruff]
 line-length = 88
@@ -54,8 +81,7 @@ docstring-code-format = true
 docstring-code-line-length = 60
 skip-magic-trailing-comma = true
 
-[tool.basedpyright]
-include = ["aru_like"]
-exclude = ["**/node_modules", "**/__pycache__"]
-pythonVersion = "3.12"
-pythonPlatform = "Linux"
+[tool.scikit-build]
+cmake.minimum-version = "3.20"
+cmake.build-type = "Release"
+wheel.packages = ["src/aru_like"]
