@@ -40,9 +40,8 @@ void set_opm_threads(int n) {
 
 int get_omp_threads() { return omp_get_max_threads(); }
 
-py::array_t<double> tophat_smooth_fixed(py ::array_t<double> map_in,
-                                        double radius_rad, double dec_min_rad,
-                                        double dec_max_rad) {
+py::array_t<double> tophat_smooth_fixed(py ::array_t<double> map_in, double radius_rad,
+                                        double dec_min_rad, double dec_max_rad) {
   if (radius_rad <= 0.) {
     throw std::runtime_error("Radius must be positive");
   }
@@ -51,12 +50,11 @@ py::array_t<double> tophat_smooth_fixed(py ::array_t<double> map_in,
   const double theta_max = dec_to_theta(dec_min_rad);
   const double theta_min = dec_to_theta(dec_max_rad);
 
-  auto in = map_in.request();
-  int npix = in.size;
+  auto in   = map_in.request();
+  int npix  = in.size;
   int nside = static_cast<int>(std::round(std::sqrt(npix / 12.)));
   if (12 * nside * nside != static_cast<int>(npix)) {
-    throw std::runtime_error(
-        "Input size does not correspond to a full HEALPix map!");
+    throw std::runtime_error("Input size does not correspond to a full HEALPix map!");
   }
 
   Healpix_Map<double> hmap(nside, RING, SET_NSIDE);
@@ -76,8 +74,7 @@ py::array_t<double> tophat_smooth_fixed(py ::array_t<double> map_in,
   // Hold the smoothed map
   py::array_t<double> smoothed(npix);
   auto out_counts = smoothed.mutable_unchecked<1>();
-  std::fill(out_counts.mutable_data(0), out_counts.mutable_data(0) + npix,
-            UNSEEN);
+  std::fill(out_counts.mutable_data(0), out_counts.mutable_data(0) + npix, UNSEEN);
 
   // pixels to iterate  for openMP parallelization
   std::vector<int> pixels(npix);
@@ -95,7 +92,7 @@ py::array_t<double> tophat_smooth_fixed(py ::array_t<double> map_in,
     rangeset<int> pixset;
     hmap.query_disc(ptg, radius_rad, pixset);
 
-    double sum = 0.;
+    double sum         = 0.;
     const auto &ranges = pixset.data();
     for (size_t r = 0; r < ranges.size(); r += 2) {
       for (int p = ranges[r]; p < ranges[r + 1]; ++p) {
@@ -117,18 +114,16 @@ py::array_t<double> tophat_smooth_fixed(py ::array_t<double> map_in,
  */
 py::array_t<double> tophat_smooth_dec_dependent(py ::array_t<double> map_in,
                                                 py::array_t<double> radius_map,
-                                                double dec_min_rad,
-                                                double dec_max_rad) {
+                                                double dec_min_rad, double dec_max_rad) {
   const double theta_min = dec_to_theta(dec_max_rad);
   const double theta_max = dec_to_theta(dec_min_rad);
 
-  auto in = map_in.request();
+  auto in     = map_in.request();
   auto rad_in = radius_map.request();
   size_t npix = in.size;
 
   if (rad_in.size != npix) {
-    throw std::runtime_error(
-        "radius map must have the same size as original map");
+    throw std::runtime_error("radius map must have the same size as original map");
   }
 
   int nside = static_cast<int>(std::round(std::sqrt(npix / 12.)));
@@ -169,7 +164,7 @@ py::array_t<double> tophat_smooth_dec_dependent(py ::array_t<double> map_in,
     rangeset<int> pixset;
     hmap.query_disc(ptg, radius, pixset);
 
-    double sum = 0.;
+    double sum         = 0.;
     const auto &ranges = pixset.data();
     for (size_t r = 0; r < ranges.size(); r += 2) {
       for (int p = ranges[r]; p < ranges[r + 1]; ++p) {
@@ -184,11 +179,9 @@ py::array_t<double> tophat_smooth_dec_dependent(py ::array_t<double> map_in,
   return smoothed;
 }
 
-py::array_t<double> top_hat_smooth(py::array_t<double> map_in,
-                                   py::object radius_arg, double dec_min_rad,
-                                   double dec_max_rad) {
-  if (py::isinstance<py::float_>(radius_arg) ||
-      py::isinstance<py::int_>(radius_arg)) {
+py::array_t<double> top_hat_smooth(py::array_t<double> map_in, py::object radius_arg,
+                                   double dec_min_rad, double dec_max_rad) {
+  if (py::isinstance<py::float_>(radius_arg) || py::isinstance<py::int_>(radius_arg)) {
     double r = radius_arg.cast<double>();
     return tophat_smooth_fixed(map_in, r, dec_min_rad, dec_max_rad);
   }
@@ -204,12 +197,10 @@ PYBIND11_MODULE(top_hat_smooth, m) {
   m.doc() = "HEALPix top-hat smoothing kernel";
   m.def("set_num_threads", &set_opm_threads, py::arg("n"),
         "Set the number of OpenMP threads.");
-  m.def("get_num_threads", &get_omp_threads,
-        "Get the number of OpenMP threads.");
-  m.def(
-      "smooth", &top_hat_smooth, py::arg("map_in"), py::arg("radius_rad"),
-      py::arg("dec_min_rad"), py::arg("dec_max_rad"),
-      "Top-hat smooth a HEALPix RING-ordered map over a disc radius (radians)\n"
-      "radius_rad can be a scalar or a Numpy arrayof per-pixel radii "
-      "(radians).");
+  m.def("get_num_threads", &get_omp_threads, "Get the number of OpenMP threads.");
+  m.def("smooth", &top_hat_smooth, py::arg("map_in"), py::arg("radius_rad"),
+        py::arg("dec_min_rad"), py::arg("dec_max_rad"),
+        "Top-hat smooth a HEALPix RING-ordered map over a disc radius (radians)\n"
+        "radius_rad can be a scalar or a Numpy arrayof per-pixel radii "
+        "(radians).");
 }
