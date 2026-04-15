@@ -102,9 +102,10 @@ def main(
             # NOTE: compute psf map on the fly (avoids high memory usage)
             if source_declination is None:
                 all_dec_bins = get_all_dec_bins(
-                    hp.npix2nside(data_map.size), lower_edges
+                    hp.npix2nside(data_map.size),
+                    lower_edges,  # ty:ignore[invalid-argument-type]
                 )
-                psf_radius_map = radii_per_dec[bin_id][all_dec_bins]
+                psf_radius_map = radii_per_dec[bin_id][all_dec_bins]  # ty:ignore[not-subscriptable]
             else:
                 psf_radius_map = radii_per_dec[bin_id]
 
