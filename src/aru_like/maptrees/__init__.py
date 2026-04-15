@@ -1,2 +1,2 @@
-from .read_short_term_maps import load_maptree_data
+from .read_short_term_maps import load_maptree_data, load_maptree_metadata
 from .save_smoothed_map import read_smoothed_map, write_smoothed_map

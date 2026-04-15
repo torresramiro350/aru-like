@@ -12,5 +12,5 @@ type SkyMapList = dict[str, ndarrf64 | ndarri64]
 type UnmaskedMaptreeContainer = collections.OrderedDict[str, SkyMapList]
 type SkyMapContainer = collections.OrderedDict[str, MaskedSkyMap]
 type MaptreeContainer = collections.OrderedDict[str, SkyMapContainer]
-type MaptreeMetadataContainer = collections.OrderedDict[str, float]
+type MaptreeMetadataContainer = collections.OrderedDict
 type PsfContainmentContainer = collections.OrderedDict[str, float | ndarrf64]

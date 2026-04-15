@@ -9,7 +9,11 @@ from typing_extensions import Annotated
 
 from aru_like import get_num_threads, set_num_threads
 from aru_like.logging import logger
-from aru_like.maptrees import load_maptree_data, write_smoothed_map
+from aru_like.maptrees import write_smoothed_map
+from aru_like.maptrees.read_short_term_maps import (
+    load_maptree_data,
+    load_maptree_metadata,
+)
 from aru_like.response import get_all_dec_bins, get_psf_containment_radii
 from aru_like.smoothing import smooth_map
 
@@ -50,13 +54,6 @@ def main(
             "--nworkers", help="Number of OpenMP threads for smoothing (default: 1)"
         ),
     ] = 1,
-    nworkers_load: Annotated[
-        int,
-        typer.Option(
-            "--nworkers-load",
-            help="Number of workers for loading the maptree (default: 1)",
-        ),
-    ] = 1,
 ) -> None:
     """Perform top-hat smoothing over a counts maptree (using the format of wide-field-of
     view gamma-ray observatories) using the 68% containment of the detector's response
@@ -70,17 +67,15 @@ def main(
     generate_outdir(outdir)
 
     logger.info("Reading maptree and response files")
-    maptree_metadata, maptree_data = load_maptree_data(maptree_infile, nworkers_load)
+    maptree_metadata = load_maptree_metadata(Path(maptree_infile))
 
-    # TODO: Generate an example that operates over different declination bands (this is
-    # not applicable for LHAASO, but it is the case for the HAWC experiment)
-    # Need to perform the declination matching with the psf containment for the HAWC PSF
+    analysis_bins: list[str] = maptree_metadata["analysis_bins"]
 
     # a bit of prepartion to smooth the map
     radii_per_dec, lower_edges = get_psf_containment_radii(
         Path(response_infile),
         source_declination=source_declination,
-        nside=hp.npix2nside(maptree_data[list(maptree_data.keys())[0]]["data"].size),
+        nside=maptree_metadata["nside"],
     )
 
     # NOTE: for LHAASO the PSF is fit to the Crab, and this is used for all
@@ -99,22 +94,22 @@ def main(
         outmaptree.attrs["ntransits"] = maptree_metadata["ntransits"]
 
         for bin_id in tqdm(
-            list(maptree_data.keys()),
-            total=len(list(maptree_data.keys())),
+            analysis_bins,
+            total=len(analysis_bins),
             desc="Smoothing data and background maps",
         ):
-            entry = maptree_data[bin_id]
+            data_map, bkg_map = load_maptree_data(Path(maptree_infile), bin_id)
             # NOTE: compute psf map on the fly (avoids high memory usage)
             if source_declination is None:
                 all_dec_bins = get_all_dec_bins(
-                    hp.npix2nside(maptree_data[bin_id]["data"].size), lower_edges
+                    hp.npix2nside(data_map.size), lower_edges
                 )
                 psf_radius_map = radii_per_dec[bin_id][all_dec_bins]
             else:
                 psf_radius_map = radii_per_dec[bin_id]
 
             smoothed_data = smooth_map(
-                entry["data"],
+                data_map,
                 roi_radius=psf_radius_map,  # ty:ignore[invalid-argument-type]
                 dec_min=np.deg2rad(declination_range_min),
                 dec_max=np.deg2rad(declination_range_max),
@@ -129,7 +124,7 @@ def main(
             del smoothed_data
 
             smoothed_bkg = smooth_map(
-                entry["bkg"],
+                bkg_map,
                 roi_radius=np.deg2rad(5.0),
                 dec_min=np.deg2rad(declination_range_min),
                 dec_max=np.deg2rad(declination_range_max),
@@ -141,8 +136,6 @@ def main(
                 data_attrs={"Maptype": "Background Counts (Smoothed)"},
             )
             del smoothed_bkg
-
-            del maptree_data[bin_id]
 
     logger.info("Smoothing completed successfully.")
 
