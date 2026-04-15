@@ -1,3 +1,4 @@
+compile_commands.json
 # Python-generated files
 .cache/
 Session.vim
@@ -5,6 +6,9 @@ Session.vim
 uv.lock
 __pycache__/
 *.py[oc]
+*.so
+*.envrc
+*.env
 build/
 dist/
 wheels/
