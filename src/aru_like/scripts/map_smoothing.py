@@ -22,10 +22,6 @@ def generate_outdir(outdir: Path) -> None:
 def main(
     maptree_infile: Annotated[str, typer.Argument(help="Path to daily maptree")],
     response_infile: Annotated[str, typer.Argument(help="Path to response file")],
-    remote: Annotated[
-        bool, typer.Option(help="Remote location for smoothed maptree")
-    ] = False,
-    nside: Annotated[int, typer.Option("--nside", help="HEALPix nside")] = 1024,
     source_declination: Annotated[
         float | None, typer.Option("--dec", help="Declination of the source")
     ] = None,
