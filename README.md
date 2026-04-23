@@ -7,6 +7,8 @@
   * [Goal](#goal)
   * [Methodology](#methodology)
   * [Environment](#environment)
+    + [Build and install the project](#build-and-install-the-project)
+    + [Run the code](#run-the-code)
     + [Examples](#examples)
     + [Generate a smoothed map](#generate-a-smoothed-map)
     + [Compute the skymap](#compute-the-skymap)
@@ -47,19 +49,30 @@ Below is a simple breakdown of the overall project approach:
 > [!CAUTION]
 > This code is its alpha release and under heavy development.
 
-Package can be installed via `pip`. Built using [uv](https://docs.astral.sh/uv/).
+<!-- Package can be installed via `pip`. Built using [uv](https://docs.astral.sh/uv/). -->
 
 > [!NOTE]
 > Eventually this will released, but for now clone the repo and run
 
-<!-- ```bash -->
-<!-- uv pip install git+https://github.com/LHAASO-SJTU/aru-like.git -->
-<!-- ``` -->
+Package can be installed with [pixi](https://pixi.prefix.dev/latest/) package manager to
+handle all dependencies and ensure reproducible work environments
+
+### Build and install the project
 
 ```bash
 git clone git@github.com:LHAASO-SJTU/aru-like.git
 cd aru-like
-uv pip install .
+pixi install
+pixi run build
+pixi run install
+```
+
+### Run the code
+
+When the environment is setup, you can run the `aru-like` tools within a **pixi** shell
+
+```bash
+pixi shell
 ```
 
 ### Examples
@@ -111,7 +124,6 @@ maptree_metadata, maptree_data = load_maptree_data(maptree_infile)
 # declination bin range must be computed
 
 # a bit of prepartion to smooth the map
-# pixel_map = np.arange(hp.nside2npix(nside))
 declination_containment = get_psf_containment_radii(
     Path(response_infile), source_declination=source_declination
 )
@@ -259,11 +271,6 @@ for bin_id in tqdm(
         fov_mask=experiment_fov_filter,
     )
     combined_high_fhit_short_term += short_term_maptree[bin_id]["data"]
-
-# combined_high_fhit_short_term = hp.ma(combined_high_fhit_short_term)
-# combined_high_fhit_exp_long_term = hp.ma(combined_high_fhit_exp_long_term)
-# combined_high_fhit_exp_long_term.mask = experiment_fov_filter
-# combined_high_fhit_short_term.mask = experiment_fov_filter
 
 (
     null_hypothesis_maptree[high_fhit_bins[0]],
