@@ -214,8 +214,6 @@ def main() -> None:
             outdir=args.outdir,
             start_time=short_term_metadata["startmjd"],
             stop_time=short_term_metadata["stopmjd"],
-            ra=args.ra_coord,
-            dec=args.dec_coord,
         )
 
         logger.info("Plotting the significance map")
@@ -225,8 +223,6 @@ def main() -> None:
             outdir=args.outdir,
             start_time=short_term_metadata["startmjd"],
             stop_time=short_term_metadata["stopmjd"],
-            ra=args.ra_coord,
-            dec=args.dec_coord,
         )
 
     logger.info("Done")
