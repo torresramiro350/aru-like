@@ -272,8 +272,8 @@ def display_ts_map(
     outdir: Path,
     start_time: float,
     stop_time: float,
-    ra: float = 83.63,
-    dec: float = 22.02,
+    rot: float | list[float] | None = None,
+    coord: str | list[str] = ["C", "G"],
     vmin: float | None = None,
     vmax: float | None = None,
 ) -> None:
@@ -295,8 +295,8 @@ def display_ts_map(
     hp.mollview(
         ts_map_masked,
         fig=fig,
-        rot=[ra, dec, 0],
-        coord="C",
+        rot=rot,
+        coord=coord,
         unit="TS",
         title=f"{start_time:.2f} to {stop_time:.2f} [MJD]",
         cmap="magma",
@@ -364,9 +364,9 @@ def display_sig_map(
     outdir: Path,
     start_time: float,
     stop_time: float,
-    ra: float = 83.63,
-    dec: float = 22.02,
-    vmin: float = -5.0,
+    rot: float | list[float] | None = None,
+    coord: str | list[str] = ["C", "G"],
+    vmin: float = 0,
     vmax: float = 5.0,
 ) -> None:
     """Generate a skymap using the mollview projection for significance
@@ -387,8 +387,8 @@ def display_sig_map(
     hp.mollview(
         sig_map_masked,
         fig=fig,
-        rot=[ra, dec, 0],
-        coord="C",
+        rot=rot,
+        coord=coord,
         unit=r"$\sigma$",
         title=f"{start_time:.2f} to {stop_time:.2f} [MJD]",
         cmap="RdBu_r",
