@@ -222,12 +222,12 @@ def display_ts_dist(
         vals,
         vbins,
         fill=True,
-        color="#b0b0b0",
+        color="#2a9d8f",
         alpha=0.6,
         linewidth=0,
         label="TS distribution",
     )
-    ax.stairs(vals, vbins, fill=False, color="#606060", linewidth=1.2)
+    ax.stairs(vals, vbins, fill=False, color="#1d6b5e", linewidth=1.2)
 
     ax.plot(
         ts_curve,
@@ -313,6 +313,7 @@ def display_sig_dist(sig_map: ndarrf64, outdir: Path, outname: str) -> None:
     vals, vbins = np.histogram(
         finite_sig, bins="auto", density=True, range=(sig_min, sig_max)
     )
+    mu, sigma = norm.fit(finite_sig)
     sig_curve = np.linspace(sig_min, sig_max, 500)
 
     fig, ax = plt.subplots(figsize=(7, 5))
@@ -324,7 +325,7 @@ def display_sig_dist(sig_map: ndarrf64, outdir: Path, outname: str) -> None:
         color="#2a9d8f",
         alpha=0.5,
         linewidth=0,
-        label="Significance",
+        label=r"$\mathcal{N}(\mu)$=" + f"{mu} " + r"$\sigma$=" + f"{sigma:.2f}",
     )
     ax.stairs(vals, vbins, fill=False, color="#1d6b5e", linewidth=1.2)
 
