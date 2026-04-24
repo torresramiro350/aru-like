@@ -113,9 +113,9 @@ def get_significance_map(
     # NOTE:  some pixels tend to yield infinite significance and therefore require a
     # special care. We break the computation of the significance into three realms
     valid = ~(llratio == hp.UNSEEN)
-    low_ts_regime = valid & llratio <= low_ts_threshold
+    low_ts_regime = valid & (llratio <= low_ts_threshold)
     mid_ts_regime = valid & (llratio > low_ts_threshold) & (llratio <= high_threshold)
-    high_ts_regime = valid & llratio > high_threshold
+    high_ts_regime = valid & (llratio > high_threshold)
 
     # let's get an array to fill the values
 
