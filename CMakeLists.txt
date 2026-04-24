@@ -19,4 +19,9 @@ target_link_libraries(
     PRIVATE PkgConfig::HEALPIX PkgConfig::CFITSIO OpenMP::OpenMP_CXX
 )
 
+target_compile_options(
+    top_hat_smooth
+    PRIVATE $<$<CONFIG:Release>:-O3 -march=native>
+)
+
 install(TARGETS top_hat_smooth DESTINATION aru_like)
