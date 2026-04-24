@@ -1,8 +1,8 @@
 import healpy as hp
-from numpy import arange
+import numpy as np
 
 from ..logging import get_logger
-from ..typing import MaskedSkyMap, ndarrbool, ndarrf64, ndarri64
+from ..typing import ndarrbool, ndarrf64, ndarri64
 
 logger = get_logger(__name__)
 
@@ -29,7 +29,7 @@ def get_fov_filter(min_dec_range: float, max_dec_range: float, nside: int) -> nd
     """
 
     _, all_sky_lats = hp.pix2ang(
-        nside, arange(hp.nside2npix(nside), dtype=int), nest=False, lonlat=True
+        nside, np.arange(hp.nside2npix(nside), dtype=int), nest=False, lonlat=True
     )
 
     # NOTE: normally the definition for selecting the fov for the experiment should
@@ -40,9 +40,7 @@ def get_fov_filter(min_dec_range: float, max_dec_range: float, nside: int) -> nd
     return ~((all_sky_lats <= max_dec_range) & (all_sky_lats >= min_dec_range))
 
 
-def get_exp_counts_map(
-    ltdata: ndarri64, ltbkg: ndarrf64, stbkg: ndarrf64, fov_mask: ndarrbool
-) -> MaskedSkyMap:
+def get_exp_counts_map(ltdata: ndarri64, ltbkg: ndarrf64, stbkg: ndarrf64) -> ndarrf64:
     """compute the expected counts map using the ratio of the short term and long term
     background maps as the scaling factor. The array accepts a filter so only the pixels
     that coincide with the field of view of the experiment are considered. Any other pixels
@@ -55,19 +53,9 @@ def get_exp_counts_map(
     :return: skymap containing the expected counts for each pixel
     """
 
-    # logger.info("Computing the expected counts map")
+    mask = stbkg == hp.UNSEEN | ltbkg == hp.UNSEEN
 
-    ltdata_masked: MaskedSkyMap = hp.ma(ltdata)
-    ltdata_masked.mask = fov_mask
-
-    ltbkg_masked: MaskedSkyMap = hp.ma(ltbkg)
-    ltbkg_masked.mask = fov_mask
-
-    stbkg_masked: MaskedSkyMap = hp.ma(stbkg)
-    stbkg_masked.mask = fov_mask
-
-    expcount = (ltdata_masked * stbkg_masked) / ltbkg_masked  # pyright: ignore
-    expcount: MaskedSkyMap = hp.ma(expcount)
-    expcount.mask = fov_mask
+    expcount = np.full_like(ltbkg, fill_value=hp.UNSEEN)
+    expcount[~mask] = (ltdata[~mask] * stbkg[~mask]) / ltbkg[~mask]
 
     return expcount

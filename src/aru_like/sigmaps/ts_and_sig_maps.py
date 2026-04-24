@@ -8,14 +8,14 @@ from scipy.stats import chi2, norm, poisson
 
 from ..color_palette import gamma_color_map
 from ..logging import logger
-from ..typing import MaskedSkyMap, SkyMapContainer, ndarrbool, ndarrf64
+from ..typing import ndarrbool, ndarrf64
 
 # logger = get_logger(__name__)
 
 
 def get_loglike_map(
-    expected_obs_map: MaskedSkyMap, short_term_map: ndarrf64, fov_mask: ndarrbool
-) -> tuple[MaskedSkyMap, ...]:
+    expected_obs_map: ndarrf64, short_term_map: ndarrf64
+) -> tuple[ndarrf64, ...]:
     """Compute the log likelihood map of the alternative and null hypothesis. The
     definition of the null and alternative hypothesis are as follows:
     * `null hypothesis` computes the likelihood of obtaining the short term
@@ -26,34 +26,29 @@ def get_loglike_map(
 
     :param expected_obs_map: expected counts observation map
     :param short_term_map: short term sky amp
-    :param fov_mask: boolean array specifying which pixels are valid, i.e., within the
-    field of view of the experiment
     :return: log likelihood map of the null and alternative hypothesis
     """
 
-    short_term_map_masked: MaskedSkyMap = hp.ma(short_term_map)
-    short_term_map_masked.mask = fov_mask
+    mask = (expected_obs_map == hp.UNSEEN) | (short_term_map == hp.UNSEEN)
 
-    null_hypothesis = np.log(poisson.pmf(short_term_map_masked, expected_obs_map))  # pyright: ignore
-    alternative_hypothesis = np.log(
-        poisson.pmf(short_term_map_masked, short_term_map_masked)
-    )  # pyright: ignore
+    null_hypothesis = np.full_like(short_term_map, fill_value=hp.UNSEEN)
+    alternative_hypothesis = np.full_like(null_hypothesis, fill_value=hp.UNSEEN)
 
-    null_hypothesis: MaskedSkyMap = hp.ma(null_hypothesis)
-    null_hypothesis.mask = fov_mask
-
-    alternative_hypothesis: MaskedSkyMap = hp.ma(alternative_hypothesis)
-    alternative_hypothesis.mask = fov_mask
+    null_hypothesis[~mask] = np.log(
+        poisson.pmf(short_term_map[~mask], expected_obs_map[~mask])
+    )
+    alternative_hypothesis[~mask] = np.log(
+        poisson.pmf(short_term_map[~mask], short_term_map[~mask])
+    )
 
     return null_hypothesis, alternative_hypothesis
 
 
 def get_ts_map(
-    null_hyp_maps: SkyMapContainer,
-    alt_hyp_maps: SkyMapContainer,
+    null_hyp_maps: dict[str, ndarrf64],
+    alt_hyp_maps: dict[str, ndarrf64],
     analysis_bins: list[str],
-    fov_mask: ndarrbool,
-) -> MaskedSkyMap:
+) -> ndarrf64:
     """Compute the log-likelihood ratio test otherwise known as test statistic map (ts).
     We use the TS as a way to distinguish between two hypotheses and determine whether the
     observed counts come from constant emission or from constant emission plus any flaring
@@ -78,35 +73,27 @@ def get_ts_map(
     from tqdm import tqdm
 
     bin_id = list(null_hyp_maps.keys())[0]
+    mask = null_hyp_maps[bin_id] == hp.UNSEEN
 
-    # todo: perform operations over all analysis bins
-    null_hyp_tot = np.zeros_like(null_hyp_maps[bin_id].data, dtype=float)
-    alt_hyp_tot = np.zeros_like(null_hyp_maps[bin_id].data, dtype=float)
+    null_hyp_tot = np.full_like(null_hyp_maps[bin_id], fill_value=hp.UNSEEN)
+    alt_hyp_tot = np.full_like(null_hyp_maps[bin_id], fill_value=hp.UNSEEN)
 
     for binid in tqdm(analysis_bins, total=len(analysis_bins), desc="Evaluating TS"):
-        null_hyp_tot += null_hyp_maps[binid]
-        alt_hyp_tot += alt_hyp_maps[binid]
+        null_hyp_tot[~mask] += null_hyp_maps[binid][~mask]
+        alt_hyp_tot[~mask] += alt_hyp_maps[binid][~mask]
 
-    alt_hyp_tot = hp.ma(alt_hyp_tot)
-    null_hyp_tot = hp.ma(null_hyp_tot)
-
-    alt_hyp_tot.mask = fov_mask
-    null_hyp_tot.mask = fov_mask
-
-    llratio: MaskedSkyMap = -2 * (null_hyp_tot - alt_hyp_tot)
-    llratio = hp.ma(llratio)
-    llratio.mask = fov_mask
+    llratio: ndarrf64 = -2 * (null_hyp_tot - alt_hyp_tot)
+    llratio[mask] = hp.UNSEEN
 
     return llratio
 
 
 def get_significance_map(
-    llratio: MaskedSkyMap,
-    mask: ndarrbool,
+    llratio: ndarrf64,
     ndof_eff: int = 22,
     low_ts_threshold: float = 110,
     high_threshold: float = 1200,
-) -> MaskedSkyMap:
+) -> ndarrf64:
     """Compute the significance map from the log-likelihood ratio map. Depending on the
     TS value, the significance is computed differently. This is the result of very large
     TS values which can yield an infinite value for the significance (which is unreal).
@@ -121,46 +108,37 @@ def get_significance_map(
     :param high_threshold: threshold for the high TS regime
     :return: significance map for the fov of the experiment
     """
+    significance: ndarrf64 = np.full_like(llratio, fill_value=hp.UNSEEN)
 
     # NOTE:  some pixels tend to yield infinite significance and therefore require a
     # special care. We break the computation of the significance into three realms
-
-    # low_ts_pixels = np.where(llratio.filled() <= low_ts_threshold)[0]
-
-    low_ts_regime: ndarrbool = llratio.filled() <= low_ts_threshold
-    mid_ts_regime: ndarrbool = (llratio.filled() > low_ts_threshold) & (
-        llratio.filled() <= high_threshold
-    )
-    high_ts_regime: ndarrbool = llratio.filled() > high_threshold
+    valid = ~(llratio == hp.UNSEEN)
+    low_ts_regime = valid & llratio <= low_ts_threshold
+    mid_ts_regime = valid & (llratio > low_ts_threshold) & (llratio <= high_threshold)
+    high_ts_regime = valid & llratio > high_threshold
 
     # let's get an array to fill the values
-    significance: ndarrf64 = np.zeros_like(llratio)
 
     # the low regime is more straightforward as the previous approach,
     # we just take the original approach
-
     significance[low_ts_regime] = norm.ppf(
-        chi2.cdf(llratio.filled()[low_ts_regime], ndof_eff), loc=0, scale=1
+        chi2.cdf(llratio[low_ts_regime], ndof_eff), loc=0, scale=1
     )
 
     # dealing with the mid-range ts values
     significance[mid_ts_regime] = np.sqrt(
-        chi2.isf(chi2.sf(llratio.filled()[mid_ts_regime], ndof_eff), 1)
+        chi2.isf(chi2.sf(llratio[mid_ts_regime], ndof_eff), 1)
     )
 
     # for very high ts values, we simply take the sqrt of the llratio
-    significance[high_ts_regime] = 0.968 * np.sqrt(llratio.filled()[high_ts_regime])
+    significance[high_ts_regime] = 0.968 * np.sqrt(llratio[high_ts_regime])
 
-    significance_masked: MaskedSkyMap = hp.ma(significance)
-    significance.mask = mask
-
-    return significance_masked
+    return significance
 
 
 def save_skymap(
     path_to_file: Path,
-    ts_map: MaskedSkyMap,
-    fov_filter: ndarrbool,
+    ts_map: ndarrf64,
     start_mjd: float,
     stop_mjd: float,
     transits: float,
@@ -182,11 +160,9 @@ def save_skymap(
 
     from astropy.io import fits
 
-    tsmap: MaskedSkyMap = hp.ma(ts_map)
-    tsmap.mask = fov_filter
     hp.fitsfunc.write_map(
         path_to_file,
-        [tsmap.data],
+        [ts_map],
         column_names=["TS" if skymap_type == "TS" else "Significance"],
         column_units=["--" if skymap_type == "TS" else "sigmas"],
         partial=False,
@@ -204,11 +180,11 @@ def save_skymap(
         header["SIMPLE"] = (True, "FITS (Flexible Image Transport System)")
         header["BITPIX"] = (-32, "32-bit floating point")
         header["NAXIS"] = (1, "Number of axes")
-        header["NAXIS1"] = (tsmap.shape[0], "Number of axes")
+        header["NAXIS1"] = (ts_map.shape[0], "Number of axes")
         header["STARTMJD"] = (start_mjd, "Starting observation time [MJD]")
         header["STOPMJD"] = (stop_mjd, "Stopping observation time [MJD]")
         header["transits"] = (transits, "Number of transits")
-        header["NSIDE"] = (hp.npix2nside(tsmap.size), "Healpix nside")
+        header["NSIDE"] = (hp.npix2nside(ts_map.size), "Healpix nside")
         header["ORDERING"] = ("RING", "Healpix ordering scheme (RING or NEST)")
         header["COORDSYS"] = (
             "C",
@@ -220,11 +196,7 @@ def save_skymap(
 
 
 def display_ts_dist(
-    ts_map: MaskedSkyMap,
-    outdir: Path,
-    outname: str,
-    dof: int = 1,
-    fit_chi2: bool = False,
+    ts_map: ndarrf64, outdir: Path, outname: str, dof: int = 1, fit_chi2: bool = False
 ) -> None:
     """Plot the TS distribution for all sky and save the figure with a desired path
 
@@ -236,63 +208,61 @@ def display_ts_dist(
     because when statistics become low, the skymap doesn't contribute a full degree of
     freedom.
     """
-    from scipy.stats import chi2
-
     logger.info(f"Degrees of freedom {dof}")
 
-    good_vals = (~np.isnan(ts_map.compressed())) & (~np.isinf(ts_map.compressed()))
-    max_idx = np.nanargmax(ts_map.compressed()[good_vals])
-    vals, vbins = np.histogram(
-        ts_map.compressed(),
-        bins="auto",
-        density=True,
-        range=(0, ts_map.compressed()[max_idx]),
+    finite_ts = ts_map[(ts_map != hp.UNSEEN) & np.isfinite(ts_map)]
+    ts_max = finite_ts.max()
+
+    vals, vbins = np.histogram(finite_ts, bins="auto", density=True, range=(0, ts_max))
+    ts_curve = np.linspace(0.0, ts_max, 500)
+
+    fig, ax = plt.subplots(figsize=(7, 5))
+
+    ax.stairs(
+        vals, vbins,
+        fill=True, color="#b0b0b0", alpha=0.6, linewidth=0, label="TS distribution",
     )
+    ax.stairs(vals, vbins, fill=False, color="#606060", linewidth=1.2)
 
-    # ts_hist_vals = np.arange(0.0, ts_map.compressed(), 0.5)
-    ts_hist_vals = np.arange(0.0, ts_map.compressed()[max_idx], 0.5)
-    chi2_vals = chi2.pdf(ts_hist_vals, df=dof, loc=0, scale=1)
-
-    fig = plt.figure()
-    ax = fig.add_subplot(111)
     ax.plot(
-        ts_hist_vals,
-        chi2_vals,
-        label=r"$\chi_{exp}^{2}$=" + f"{dof:.2f}",
+        ts_curve,
+        chi2.pdf(ts_curve, df=dof),
+        color="#d62728",
+        linewidth=2.0,
         linestyle="--",
+        label=r"$\chi^2_{\nu=" + f"{dof}" + r"}$ (expected)",
     )
 
     if fit_chi2:
         logger.info("Fitting the degrees of freedom")
 
-        dof_eff, loc, scale = chi2.fit(
-            ts_map.compressed()[
-                (~np.isnan(ts_map.compressed())) & (~np.isinf(ts_map.compressed()))
-            ],
-            floc=0,
-            fscale=1,
-        )
+        dof_eff, loc, scale = chi2.fit(finite_ts, floc=0, fscale=1)
         logger.info(
             f"Chi square with DOF: {dof_eff:.3f} with loc: {loc:.3f} and scale: {scale:.3f}"
         )
-
         ax.plot(
-            ts_hist_vals,
-            chi2.pdf(ts_hist_vals, df=dof_eff, loc=loc, scale=scale),
-            label=r"$\chi_{eff}^{2}$=" + f"{dof_eff:.2f}",
+            ts_curve,
+            chi2.pdf(ts_curve, df=dof_eff, loc=loc, scale=scale),
+            color="#1f77b4",
+            linewidth=2.0,
             linestyle="-",
+            label=r"$\chi^2_{\nu_\mathrm{eff}=" + f"{dof_eff:.1f}" + r"}$ (fitted)",
         )
 
-    ax.stairs(vals, vbins, fill=True, color="grey", label="TS distribution", alpha=0.5)
-    ax.set_ylim(top=1.0, bottom=0.0)
-    ax.set_xlabel("TS")
-    ax.legend(loc="best")
+    ax.set_xlabel("TS", fontsize=14)
+    ax.set_ylabel("Probability density", fontsize=14)
+    ax.tick_params(axis="both", labelsize=12)
+    ax.set_xlim(left=0)
+    ax.set_ylim(bottom=0)
+    ax.legend(fontsize=12, frameon=True, framealpha=0.9)
 
-    fig.savefig(outdir / f"tsmap_{outname}.png", dpi=300)
+    fig.tight_layout()
+    fig.savefig(outdir / f"tsmap_{outname}.png", dpi=300, bbox_inches="tight")
+    plt.close(fig)
 
 
 def display_ts_map(
-    ts_map: MaskedSkyMap,
+    ts_map: ndarrf64,
     outname: str,
     outdir: Path,
     fov_filter: ndarrbool,
@@ -313,12 +283,9 @@ def display_ts_map(
     :param dec: Declination of the center of the map [degree]
     """
 
-    ts_map_masked = hp.ma(ts_map)
-    ts_map_masked.mask = fov_filter
-
     fig = plt.figure(figsize=(14, 12))
     hp.mollzoom(
-        ts_map_masked,
+        ts_map,
         fig=fig,
         rot=[ra, dec, 0],
         coord="C",
@@ -331,44 +298,51 @@ def display_ts_map(
     fig.savefig(outdir / f"{outname}_2d.png", dpi=300)
 
 
-def display_sig_dist(sig_map: MaskedSkyMap, outdir: Path, outname: str) -> None:
-    """Plot the TS distribution for all sky and save the figure with a desired path
+def display_sig_dist(sig_map: ndarrf64, outdir: Path, outname: str) -> None:
+    """Plot the significance distribution for all sky and save the figure.
 
-    :param ts_map: TS skymap for the sky within the fov of the experiment
+    :param sig_map: significance skymap within the fov of the experiment
     :param outdir: Location where to store the figure
     :param outname: Name of the figure to save in `outdir`
     """
-    import matplotlib.pyplot as plt
-
-    # TODO: handle the nans (this is mostly due to low statistics from high bins)
-    max_idx = np.nanargmax(sig_map.compressed()[~np.isinf(sig_map.compressed())])
-    min_idx = np.nanargmin(sig_map.compressed()[~np.isinf(sig_map.compressed())])
+    finite_sig = sig_map[(sig_map != hp.UNSEEN) & np.isfinite(sig_map)]
+    sig_min, sig_max = finite_sig.min(), finite_sig.max()
 
     vals, vbins = np.histogram(
-        sig_map.compressed()[
-            (~np.isnan(sig_map.compressed())) & (~np.isinf(sig_map.compressed()))
-        ],
-        bins="auto",
-        range=(sig_map.compressed()[min_idx], sig_map.compressed()[max_idx]),
+        finite_sig, bins="auto", density=True, range=(sig_min, sig_max)
     )
+    sig_curve = np.linspace(sig_min, sig_max, 500)
 
-    fig = plt.figure()
-    # Custom color parameters
-    hist_color = "#2a9d8f"  # A pleasant teal color
-    edge_color = "#1d466a"  # Dark blue for edges
-    ax = fig.add_subplot(111)
+    fig, ax = plt.subplots(figsize=(7, 5))
+
     ax.stairs(
-        vals, vbins, fill=True, color=hist_color, label="Significance distribution"
+        vals, vbins,
+        fill=True, color="#2a9d8f", alpha=0.5, linewidth=0, label="Significance",
     )
-    ax.set_xlabel(r"$\sigma$")
-    ax.set_yscale("log")
-    ax.legend(loc="best")
+    ax.stairs(vals, vbins, fill=False, color="#1d6b5e", linewidth=1.2)
 
-    fig.savefig(outdir / f"sigmap_{outname}.png", dpi=300)
+    ax.plot(
+        sig_curve,
+        norm.pdf(sig_curve),
+        color="#d62728",
+        linewidth=2.0,
+        linestyle="--",
+        label=r"$\mathcal{N}(0,\,1)$ (expected)",
+    )
+
+    ax.set_xlabel(r"Significance $(\sigma)$", fontsize=14)
+    ax.set_ylabel("Probability density", fontsize=14)
+    ax.tick_params(axis="both", labelsize=12)
+    ax.set_yscale("log")
+    ax.legend(fontsize=12, frameon=True, framealpha=0.9)
+
+    fig.tight_layout()
+    fig.savefig(outdir / f"sigmap_{outname}.png", dpi=300, bbox_inches="tight")
+    plt.close(fig)
 
 
 def display_sig_map(
-    sig_map: MaskedSkyMap,
+    sig_map: ndarrf64,
     outname: str,
     outdir: Path,
     fov_filter: ndarrbool,
@@ -411,7 +385,6 @@ def display_sig_map(
 def display_sig_source(
     sig_map_file: Path,
     outdir: Path,
-    fov_filter: ndarrbool,
     ra: float = 83.63,
     dec: float = 22.02,
     source_name: str = "Crab",
@@ -439,8 +412,6 @@ def display_sig_source(
     # to ensure the same convention.
     lon = (ra - 360.0) if ra > 180.0 else ra
     sigmap = hp.read_map(sig_map_file, field=0)
-    sigmap: MaskedSkyMap = hp.ma(sigmap)
-    sigmap.mask = fov_filter
 
     lonra: list[float] = [lon - 5.0, lon + 5.0]
     latra: list[float] = [dec - 5.0, dec + 5.0]

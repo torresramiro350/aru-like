@@ -42,20 +42,20 @@ def _compute_quantile_from_hist(
     dec bin, if specified
     """
 
-    from scipy.interpolate import interp1d
-
     if not isinstance(psf_hist, bh.Histogram):
         raise TypeError(f"Expected a histogram but got {type(psf_hist).__name__}")
 
     pdf = psf_hist.values() / psf_hist.values().sum()
     ecdf = np.cumsum(pdf)
-    inv_cdf = interp1d(
-        ecdf,
-        psf_hist.axes[0].centers,
-        kind="linear",
-        bounds_error=False,
-        fill_value=(psf_hist.axes[0].centers[0], psf_hist.axes[0].centers[-1]),
-    )
+    inv_cdf = np.interp(containment_radii_level, ecdf, psf_hist.axes[0].centers)
+
+    # inv_cdf = interp1d(
+    #     ecdf,
+    #     psf_hist.axes[0].centers,
+    #     kind="linear",
+    #     bounds_error=False,
+    #     fill_value=(psf_hist.axes[0].centers[0], psf_hist.axes[0].centers[-1]),
+    # )
 
     return inv_cdf(containment_radii_level)
 
