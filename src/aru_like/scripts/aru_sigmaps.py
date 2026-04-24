@@ -153,10 +153,13 @@ def main() -> None:
         )
         valid = exp != hp.UNSEEN
         combined_high_fhit_exp_long_term[valid] += exp[valid]
-        combined_high_fhit_short_term += short_term_maptree[bin_id]["data"]
+        combined_high_fhit_short_term[valid] += short_term_maptree[bin_id]["data"][
+            valid
+        ]
 
     # out-of-FOV pixels were never accumulated — restore the sentinel
     combined_high_fhit_exp_long_term[~valid] = hp.UNSEEN
+    combined_high_fhit_short_term[~valid] = hp.UNSEEN
 
     (
         null_hypothesis_maptree[high_fhit_bins[0]],

@@ -73,17 +73,17 @@ def get_ts_map(
     from tqdm import tqdm
 
     bin_id = list(null_hyp_maps.keys())[0]
-    mask = null_hyp_maps[bin_id] == hp.UNSEEN
+    valid = null_hyp_maps[bin_id] != hp.UNSEEN
 
-    null_hyp_tot = np.full_like(null_hyp_maps[bin_id], fill_value=hp.UNSEEN)
-    alt_hyp_tot = np.full_like(null_hyp_maps[bin_id], fill_value=hp.UNSEEN)
+    null_hyp_tot = np.zeros_like(null_hyp_maps[bin_id])
+    alt_hyp_tot = np.zeros_like(null_hyp_maps[bin_id])
 
     for binid in tqdm(analysis_bins, total=len(analysis_bins), desc="Evaluating TS"):
-        null_hyp_tot[~mask] += null_hyp_maps[binid][~mask]
-        alt_hyp_tot[~mask] += alt_hyp_maps[binid][~mask]
+        null_hyp_tot[valid] += null_hyp_maps[binid][valid]
+        alt_hyp_tot[valid] += alt_hyp_maps[binid][valid]
 
     llratio: ndarrf64 = -2 * (null_hyp_tot - alt_hyp_tot)
-    llratio[mask] = hp.UNSEEN
+    llratio[~valid] = hp.UNSEEN
 
     return llratio
 
@@ -219,8 +219,13 @@ def display_ts_dist(
     fig, ax = plt.subplots(figsize=(7, 5))
 
     ax.stairs(
-        vals, vbins,
-        fill=True, color="#b0b0b0", alpha=0.6, linewidth=0, label="TS distribution",
+        vals,
+        vbins,
+        fill=True,
+        color="#b0b0b0",
+        alpha=0.6,
+        linewidth=0,
+        label="TS distribution",
     )
     ax.stairs(vals, vbins, fill=False, color="#606060", linewidth=1.2)
 
@@ -313,8 +318,13 @@ def display_sig_dist(sig_map: ndarrf64, outdir: Path, outname: str) -> None:
     fig, ax = plt.subplots(figsize=(7, 5))
 
     ax.stairs(
-        vals, vbins,
-        fill=True, color="#2a9d8f", alpha=0.5, linewidth=0, label="Significance",
+        vals,
+        vbins,
+        fill=True,
+        color="#2a9d8f",
+        alpha=0.5,
+        linewidth=0,
+        label="Significance",
     )
     ax.stairs(vals, vbins, fill=False, color="#1d6b5e", linewidth=1.2)
 
