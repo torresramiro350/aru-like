@@ -222,17 +222,17 @@ def display_ts_dist(
         vals,
         vbins,
         fill=True,
-        color="#2a9d8f",
+        color="#56B4E9",
         alpha=0.6,
         linewidth=0,
         label="TS distribution",
     )
-    ax.stairs(vals, vbins, fill=False, color="#1d6b5e", linewidth=1.2)
+    ax.stairs(vals, vbins, fill=False, color="#0072B2", linewidth=1.2)
 
     ax.plot(
         ts_curve,
         chi2.pdf(ts_curve, df=dof),
-        color="#d62728",
+        color="#D55E00",
         linewidth=2.0,
         linestyle="--",
         label=r"$\chi^2_{\nu=" + f"{dof}" + r"}$ (expected)",
@@ -248,7 +248,7 @@ def display_ts_dist(
         ax.plot(
             ts_curve,
             chi2.pdf(ts_curve, df=dof_eff, loc=loc, scale=scale),
-            color="#1f77b4",
+            color="#009E73",
             linewidth=2.0,
             linestyle="-",
             label=r"$\chi^2_{\nu_\mathrm{eff}=" + f"{dof_eff:.1f}" + r"}$ (fitted)",
@@ -274,6 +274,8 @@ def display_ts_map(
     stop_time: float,
     ra: float = 83.63,
     dec: float = 22.02,
+    vmin: float | None = None,
+    vmax: float | None = None,
 ) -> None:
     """Generate a skymap using the mollview projection for TS statistic
 
@@ -283,21 +285,28 @@ def display_ts_map(
     :param stop_time: Approximate final observation time for the map [MJD]
     :param ra: Right ascencion of the center of the map [degree]
     :param dec: Declination of the center of the map [degree]
+    :param vmin: Minimum value for the colorbar (default: data min)
+    :param vmax: Maximum value for the colorbar (default: data max)
     """
+    ts_map_masked = hp.ma(ts_map)
+    ts_map_masked.mask = ts_map == hp.UNSEEN
 
-    fig = plt.figure(figsize=(14, 12))
-    hp.mollzoom(
-        ts_map,
+    fig = plt.figure(figsize=(14, 7))
+    hp.mollview(
+        ts_map_masked,
         fig=fig,
         rot=[ra, dec, 0],
         coord="C",
         unit="TS",
         title=f"{start_time:.2f} to {stop_time:.2f} [MJD]",
         cmap="magma",
+        min=vmin,
+        max=vmax,
     )
 
     logger.info("Saving %s", outdir / f"{outname}_2d.png")
-    fig.savefig(outdir / f"{outname}_2d.png", dpi=300)
+    fig.savefig(outdir / f"{outname}_2d.png", dpi=300, bbox_inches="tight")
+    plt.close(fig)
 
 
 def display_sig_dist(sig_map: ndarrf64, outdir: Path, outname: str) -> None:
@@ -322,17 +331,17 @@ def display_sig_dist(sig_map: ndarrf64, outdir: Path, outname: str) -> None:
         vals,
         vbins,
         fill=True,
-        color="#2a9d8f",
+        color="#56B4E9",
         alpha=0.5,
         linewidth=0,
-        label=r"$\mathcal{N}(\mu)$=" + f"{mu} " + r"$\sigma$=" + f"{sigma:.2f}",
+        label=r"$\mathcal{N}(\mu)$=" + f"{mu:.2f} " + r"$\sigma$=" + f"{sigma:.2f}",
     )
-    ax.stairs(vals, vbins, fill=False, color="#1d6b5e", linewidth=1.2)
+    ax.stairs(vals, vbins, fill=False, color="#0072B2", linewidth=1.2)
 
     ax.plot(
         sig_curve,
         norm.pdf(sig_curve),
-        color="#d62728",
+        color="#D55E00",
         linewidth=2.0,
         linestyle="--",
         label=r"$\mathcal{N}(0,\,1)$ (expected)",
@@ -357,6 +366,8 @@ def display_sig_map(
     stop_time: float,
     ra: float = 83.63,
     dec: float = 22.02,
+    vmin: float = -5.0,
+    vmax: float = 5.0,
 ) -> None:
     """Generate a skymap using the mollview projection for significance
 
@@ -366,23 +377,28 @@ def display_sig_map(
     :param stop_time: Approximate final observation time for the map [MJD]
     :param ra: Right ascencion of the center of the map [degree]
     :param dec: Declination of the center of the map [degree]
+    :param vmin: Minimum value for the colorbar (default: -5 sigma)
+    :param vmax: Maximum value for the colorbar (default: +5 sigma)
     """
     sig_map_masked = hp.ma(sig_map)
     sig_map_masked.mask = sig_map == hp.UNSEEN
-    fig = plt.figure(figsize=(14, 12))
+    fig = plt.figure(figsize=(14, 7))
 
-    hp.mollzoom(
+    hp.mollview(
         sig_map_masked,
         fig=fig,
         rot=[ra, dec, 0],
         coord="C",
         unit=r"$\sigma$",
         title=f"{start_time:.2f} to {stop_time:.2f} [MJD]",
-        cmap="magma",
+        cmap="RdBu_r",
+        min=vmin,
+        max=vmax,
     )
 
     logger.info("Saving %s", outdir / f"{outname}_2d.png")
-    fig.savefig(outdir / f"{outname}_2d.png", dpi=300)
+    fig.savefig(outdir / f"{outname}_2d.png", dpi=300, bbox_inches="tight")
+    plt.close(fig)
 
 
 def display_sig_source(
