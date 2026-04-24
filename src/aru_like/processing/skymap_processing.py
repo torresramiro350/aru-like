@@ -2,7 +2,7 @@ import healpy as hp
 import numpy as np
 
 from ..logging import get_logger
-from ..typing import ndarrbool, ndarrf64, ndarri64
+from ..typing import ndarrbool, ndarrf64
 
 logger = get_logger(__name__)
 
@@ -40,7 +40,7 @@ def get_fov_filter(min_dec_range: float, max_dec_range: float, nside: int) -> nd
     return ~((all_sky_lats <= max_dec_range) & (all_sky_lats >= min_dec_range))
 
 
-def get_exp_counts_map(ltdata: ndarri64, ltbkg: ndarrf64, stbkg: ndarrf64) -> ndarrf64:
+def get_exp_counts_map(ltdata: ndarrf64, ltbkg: ndarrf64, stbkg: ndarrf64) -> ndarrf64:
     """compute the expected counts map using the ratio of the short term and long term
     background maps as the scaling factor. The array accepts a filter so only the pixels
     that coincide with the field of view of the experiment are considered. Any other pixels
@@ -53,7 +53,7 @@ def get_exp_counts_map(ltdata: ndarri64, ltbkg: ndarrf64, stbkg: ndarrf64) -> nd
     :return: skymap containing the expected counts for each pixel
     """
 
-    mask = stbkg == hp.UNSEEN | ltbkg == hp.UNSEEN
+    mask = (stbkg == hp.UNSEEN) | (ltbkg == hp.UNSEEN)
 
     expcount = np.full_like(ltbkg, fill_value=hp.UNSEEN)
     expcount[~mask] = (ltdata[~mask] * stbkg[~mask]) / ltbkg[~mask]

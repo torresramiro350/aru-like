@@ -8,7 +8,7 @@ from scipy.stats import chi2, norm, poisson
 
 from ..color_palette import gamma_color_map
 from ..logging import logger
-from ..typing import ndarrbool, ndarrf64
+from ..typing import ndarrf64
 
 # logger = get_logger(__name__)
 
@@ -265,7 +265,6 @@ def display_ts_map(
     ts_map: ndarrf64,
     outname: str,
     outdir: Path,
-    fov_filter: ndarrbool,
     start_time: float,
     stop_time: float,
     ra: float = 83.63,
@@ -273,10 +272,8 @@ def display_ts_map(
 ) -> None:
     """Generate a skymap using the mollview projection for TS statistic
 
-    :param ts_map_file: Input skymap with TS values
+    :param ts_map: Input skymap with TS values. Out-of-FOV pixels must be set to hp.UNSEEN.
     :param outdir: Path where to store the figure
-    :param fov_filter: Filter that ignores all pixels that are outside of the experiment's
-    fiedl of view
     :param start_time: Approximate first observation time for the map [MJD]
     :param stop_time: Approximate final observation time for the map [MJD]
     :param ra: Right ascencion of the center of the map [degree]
@@ -345,7 +342,6 @@ def display_sig_map(
     sig_map: ndarrf64,
     outname: str,
     outdir: Path,
-    fov_filter: ndarrbool,
     start_time: float,
     stop_time: float,
     ra: float = 83.63,
@@ -353,19 +349,15 @@ def display_sig_map(
 ) -> None:
     """Generate a skymap using the mollview projection for significance
 
-    :param sig_map_file: Input skymap with significance values
+    :param sig_map: Input skymap with significance values. Out-of-FOV pixels must be set to hp.UNSEEN.
     :param outdir: Path where to store the figure
-    :param fov_filter: Filter that ignores all pixels that are outside of the experiment's
-    fiedl of view
     :param start_time: Approximate first observation time for the map [MJD]
     :param stop_time: Approximate final observation time for the map [MJD]
     :param ra: Right ascencion of the center of the map [degree]
     :param dec: Declination of the center of the map [degree]
     """
-    import matplotlib.pyplot as plt
-
     sig_map_masked = hp.ma(sig_map)
-    sig_map_masked.mask = fov_filter
+    sig_map_masked.mask = sig_map == hp.UNSEEN
     fig = plt.figure(figsize=(14, 12))
 
     hp.mollzoom(
