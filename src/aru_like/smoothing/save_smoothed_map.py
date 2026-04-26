@@ -6,12 +6,13 @@ import healpy as hp
 import numpy as np
 from tqdm import tqdm
 
-from ..logging import get_logger
+from ..logging import get_logger, setup_logging
 from ..maptrees import load_maptree_data, load_maptree_metadata
 from ..response import get_all_dec_bins, get_psf_containment_radii
 from ..typing import MaptreeContainer, MaptreeMetadataContainer, ndarrf64
 from .top_hat_smoothing import smooth_map
 
+setup_logging()
 logger = get_logger(__name__)
 
 

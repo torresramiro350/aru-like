@@ -2,9 +2,10 @@ import argparse
 from pathlib import Path
 
 from aru_like import get_num_threads, set_num_threads
-from aru_like.logging import get_logger
+from aru_like.logging import get_logger, setup_logging
 from aru_like.smoothing import save_smoothed_map
 
+setup_logging()
 logger = get_logger(__name__)
 
 
@@ -58,7 +59,7 @@ def main() -> None:
     args = parser.parse_args()
 
     set_num_threads(args.nworkers)
-    logger.info(f"Will run smoothing with {get_num_threads()}")
+    logger.info(f"Will run smoothing with {get_num_threads()} parallel workers")
 
     generate_outdir(args.outdir)
 
