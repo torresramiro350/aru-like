@@ -7,10 +7,10 @@ import numpy as np
 from scipy.stats import chi2, norm, poisson
 
 from ..color_palette import gamma_color_map
-from ..logging import logger
+from ..logging import get_logger
 from ..typing import ndarrf64
 
-# logger = get_logger(__name__)
+logger = get_logger(__name__)
 
 
 def get_loglike_map(

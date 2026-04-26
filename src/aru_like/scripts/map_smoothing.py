@@ -2,8 +2,10 @@ import argparse
 from pathlib import Path
 
 from aru_like import get_num_threads, set_num_threads
-from aru_like.logging import logger
+from aru_like.logging import get_logger
 from aru_like.smoothing import save_smoothed_map
+
+logger = get_logger(__name__)
 
 
 def generate_outdir(outdir: Path) -> None:
@@ -19,9 +21,7 @@ def main() -> None:
     view gamma-ray observatories) using the 68% containment of the detector's response
     function as the radius of the hat.
     """
-    parser = argparse.ArgumentParser(
-        description="Smoothing map example"
-    )
+    parser = argparse.ArgumentParser(description="Smoothing map example")
     parser.add_argument("maptree_infile", type=str, help="Path to daily maptree")
     parser.add_argument("response_infile", type=str, help="Path to response file")
     parser.add_argument(
@@ -46,10 +46,7 @@ def main() -> None:
         help="Maximum declination from experiment's FOV",
     )
     parser.add_argument(
-        "--outdir",
-        type=Path,
-        default=Path.cwd(),
-        help="Path to output directory",
+        "--outdir", type=Path, default=Path.cwd(), help="Path to output directory"
     )
     parser.add_argument(
         "--nworkers",
