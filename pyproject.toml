@@ -49,6 +49,7 @@ jupyter = ">=1.1.1,<2"
 tqdm = ">=4.67.3,<5"
 colorama = ">=0.4.6,<0.5"
 rich = ">=15.0.0,<16"
+sphinx = ">=9.1.0,<10"
 
 [tool.pixi.feature.dev.dependencies]
 ruff = ">=0.15.10,<0.16"
