@@ -6,7 +6,7 @@ import healpy as hp
 import numpy as np
 from tqdm import tqdm
 
-from aru_like.logging import logger
+from aru_like.logging import get_logger
 from aru_like.processing import get_exp_counts_map
 from aru_like.sigmaps import (
     display_sig_dist,
@@ -20,6 +20,8 @@ from aru_like.sigmaps import (
 )
 from aru_like.smoothing import read_smoothed_map
 from aru_like.typing import ndarrf64
+
+logger = get_logger(__name__)
 
 
 def display_power_spectrum(ts_map: ndarrf64, outdir: Path) -> None:
