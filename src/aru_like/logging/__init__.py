@@ -1,1 +1,3 @@
-from .aru_logger import get_logger, logger
+from .aru_logger import get_logger
+
+__all__ = ["get_logger"]
