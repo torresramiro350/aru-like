@@ -5,7 +5,6 @@
 
 #include <healpix_base.h>
 #include <healpix_cxx/healpix_map.h>
-#include <healpix_cxx/healpix_map_fitsio.h>
 #include <healpix_cxx/healpix_tables.h>
 #include <healpix_cxx/pointing.h>
 #include <healpix_cxx/rangeset.h>
@@ -16,12 +15,10 @@
 
 #include <omp.h>
 #include <pybind11/pytypes.h>
-#include <sys/stat.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <numeric>
 #include <stdexcept>
 #include <vector>
 
@@ -57,50 +54,39 @@ py::array_t<double> tophat_smooth_fixed(py ::array_t<double> map_in, double radi
     throw std::runtime_error("Input size does not correspond to a full HEALPix map!");
   }
 
-  Healpix_Map<double> hmap(nside, RING, SET_NSIDE);
-  auto *ptr = static_cast<double *>(in.ptr);
-  std::copy(ptr, ptr + npix, &hmap[0]);
+  const double *data = static_cast<const double *>(in.ptr);
+  Healpix_Base hbase(nside, RING, SET_NSIDE);
 
-  // precompute a validity mask (true if pixel is inside declination range)
-  std::vector<bool> valid_pixel(npix, false);
+  // parallel writes to vector<bool> are a data race (adjacent bits share a byte)
+  std::vector<uint8_t> valid_pixel(npix, 0);
 #pragma omp parallel for
-  for (size_t i = 0; i < npix; ++i) {
-    double theta = hmap.pix2ang(i).theta;
-    if (theta >= theta_min && theta <= theta_max) {
-      valid_pixel[i] = true;
-    }
+  for (int i = 0; i < npix; ++i) {
+    double theta   = hbase.pix2ang(i).theta;
+    valid_pixel[i] = (theta >= theta_min && theta <= theta_max) ? 1 : 0;
   }
 
-  // Hold the smoothed map
   py::array_t<double> smoothed(npix);
   auto out_counts = smoothed.mutable_unchecked<1>();
   std::fill(out_counts.mutable_data(0), out_counts.mutable_data(0) + npix, UNSEEN);
 
-  // pixels to iterate  for openMP parallelization
-  std::vector<int> pixels(npix);
-  std::iota(pixels.begin(), pixels.end(), 0);
-
-#pragma omp parallel for schedule(dynamic, 64)
-  for (int idx = 0; idx < npix; ++idx) {
-    // Only include pointings within the FOV
-    size_t i = pixels[idx];
+  rangeset<int> pixset;
+#pragma omp parallel for schedule(dynamic, 64) private(pixset)
+  for (int i = 0; i < npix; ++i) {
     if (!valid_pixel[i]) {
       continue;
     }
 
-    pointing ptg = hmap.pix2ang(i);
-    rangeset<int> pixset;
-    hmap.query_disc(ptg, radius_rad, pixset);
+    pointing ptg = hbase.pix2ang(i);
+    hbase.query_disc(ptg, radius_rad, pixset);
 
     double sum         = 0.;
     const auto &ranges = pixset.data();
     for (size_t r = 0; r < ranges.size(); r += 2) {
       for (int p = ranges[r]; p < ranges[r + 1]; ++p) {
-        // only include pixels within the FOV
         if (!valid_pixel[p]) {
           continue;
         }
-        sum += hmap[p];
+        sum += data[p];
       }
     }
     out_counts(i) = sum;
@@ -120,38 +106,32 @@ py::array_t<double> tophat_smooth_dec_dependent(py ::array_t<double> map_in,
 
   auto in     = map_in.request();
   auto rad_in = radius_map.request();
-  size_t npix = in.size;
+  int npix    = in.size;
 
-  if (rad_in.size != npix) {
+  if (rad_in.size != static_cast<size_t>(npix)) {
     throw std::runtime_error("radius map must have the same size as original map");
   }
 
   int nside = static_cast<int>(std::round(std::sqrt(npix / 12.)));
 
-  Healpix_Map<double> hmap(nside, RING, SET_NSIDE);
-  auto *ptr = static_cast<double *>(in.ptr);
-  std::copy(ptr, ptr + npix, &hmap[0]);
-
-  // Access radius data (read-only ensures thread safety)
+  Healpix_Base hbase(nside, RING, SET_NSIDE);
+  const double *data        = static_cast<const double *>(in.ptr);
   const double *radius_data = static_cast<const double *>(rad_in.ptr);
 
-  std::vector<bool> valid_pixel(npix, false);
+  std::vector<uint8_t> valid_pixel(npix, 0);
 #pragma omp parallel for
-  for (size_t i = 0; i < npix; ++i) {
-    double theta = hmap.pix2ang(i).theta;
-    if (theta >= theta_min && theta <= theta_max) {
-      valid_pixel[i] = true;
-    }
+  for (int i = 0; i < npix; ++i) {
+    double theta   = hbase.pix2ang(i).theta;
+    valid_pixel[i] = (theta >= theta_min && theta <= theta_max) ? 1 : 0;
   }
+
   py::array_t<double> smoothed(npix);
   auto out = smoothed.mutable_unchecked<1>();
   std::fill(out.mutable_data(0), out.mutable_data(0) + npix, UNSEEN);
 
-  std::vector<int> pixels(npix);
-  std::iota(pixels.begin(), pixels.end(), 0);
-#pragma omp parallel for schedule(dynamic, 64)
-  for (size_t idx = 0; idx < npix; ++idx) {
-    size_t i = pixels[idx];
+  rangeset<int> pixset;
+#pragma omp parallel for schedule(dynamic, 64) private(pixset)
+  for (int i = 0; i < npix; ++i) {
     if (!valid_pixel[i]) {
       continue;
     }
@@ -160,9 +140,8 @@ py::array_t<double> tophat_smooth_dec_dependent(py ::array_t<double> map_in,
     if (radius <= 0.) {
       continue;
     }
-    pointing ptg = hmap.pix2ang(i);
-    rangeset<int> pixset;
-    hmap.query_disc(ptg, radius, pixset);
+    pointing ptg = hbase.pix2ang(i);
+    hbase.query_disc(ptg, radius, pixset);
 
     double sum         = 0.;
     const auto &ranges = pixset.data();
@@ -171,7 +150,7 @@ py::array_t<double> tophat_smooth_dec_dependent(py ::array_t<double> map_in,
         if (!valid_pixel[p]) {
           continue;
         }
-        sum += hmap[p];
+        sum += data[p];
       }
     }
     out(i) = sum;
