@@ -125,9 +125,7 @@ def get_significance_map(
     # significance[low_ts_regime] = norm.ppf(
     #     chi2.cdf(llratio[low_ts_regime], ndof_eff), loc=0, scale=1
     # )
-    significance[low_ts_regime] = norm.isf(
-        chi2.sf(significance[low_ts_regime], ndof_eff)
-    )
+    significance[low_ts_regime] = norm.isf(chi2.sf(llratio[low_ts_regime], ndof_eff))
 
     # dealing with the mid-range ts values
     significance[mid_ts_regime] = np.sqrt(
