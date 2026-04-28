@@ -122,8 +122,11 @@ def get_significance_map(
 
     # the low regime is more straightforward as the previous approach,
     # we just take the original approach
-    significance[low_ts_regime] = norm.ppf(
-        chi2.cdf(llratio[low_ts_regime], ndof_eff), loc=0, scale=1
+    # significance[low_ts_regime] = norm.ppf(
+    #     chi2.cdf(llratio[low_ts_regime], ndof_eff), loc=0, scale=1
+    # )
+    significance[low_ts_regime] = chi2.isf(
+        chi2.sf(significance[low_ts_regime], ndof_eff)
     )
 
     # dealing with the mid-range ts values
