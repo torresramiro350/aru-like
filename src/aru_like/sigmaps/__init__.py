@@ -1,3 +1,4 @@
+from .blind_search import blind_search
 from .ts_and_sig_maps import (
     display_sig_dist,
     display_sig_map,
