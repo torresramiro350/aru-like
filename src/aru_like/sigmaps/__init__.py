@@ -1,4 +1,19 @@
-from .blind_search import blind_search
+from .blind_search import blind_search, blind_search_on_array
+from .far_figures import (
+    plot_efficiency_vs_flux,
+    plot_far_curve,
+    plot_max_significance_distribution,
+    plot_null_sig_distribution,
+    plot_position_recovery,
+)
+from .trials import (
+    build_exp_counts_maptree,
+    inject_source,
+    run_far_trials,
+    run_injection_trials,
+    sample_null_data,
+    ts_and_sig_from_data,
+)
 from .ts_and_sig_maps import (
     display_sig_dist,
     display_sig_map,

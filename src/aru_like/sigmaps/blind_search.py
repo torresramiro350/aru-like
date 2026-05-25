@@ -83,45 +83,43 @@ def _crossmatch(
     return names, sep_out
 
 
-def blind_search(
-    sigmap_file: Path,
+def blind_search_on_array(
+    sigmap: np.ndarray,
     threshold: float = 5.0,
     min_separation_deg: float = 1.0,
     catalog_file: Path | None = None,
     crossmatch_tolerance_deg: float = 1.0,
-    outfile: Path | None = None,
+    header_meta: dict | None = None,
+    name_prefix: str | None = None,
+    quiet: bool = False,
 ) -> Table:
-    """Find local-maxima candidates above `threshold` in a saved significance
-    HEALPix map, enforcing a minimum angular separation between candidates.
+    """Run blind_search directly on an in-memory significance HEALPix array.
 
-    The dedup is a greedy disk-radius pass: pixels are visited in descending
-    significance order; each accepted pixel suppresses all other eligible
-    pixels within `min_separation_deg`. This matches the angular scale of the
-    top-hat smoothing already applied to the underlying counts maps and
-    avoids fragmenting one source into multiple candidates.
+    Same algorithm as :func:`blind_search` but skips the FITS read so it can
+    be called per-trial from Monte Carlo drivers.
 
-    :param sigmap_file: Path to a significance FITS map written by `save_skymap`.
+    :param sigmap: Significance HEALPix array (RING, UNSEEN sentinel out of FOV).
     :param threshold: Minimum significance (sigma) for a pixel to be considered.
     :param min_separation_deg: Minimum angular separation between candidates [deg].
-    :param catalog_file: Optional YAML catalog of known sources (schema as in
-        `aru_like.catalogs.retrieve_sources`). When given, each candidate is
-        tagged with the nearest known source within `crossmatch_tolerance_deg`.
+    :param catalog_file: Optional YAML catalog for known-source cross-match.
     :param crossmatch_tolerance_deg: Angular tolerance for cross-matching [deg].
-    :param outfile: If given, write the resulting table to this path as a FITS
-        binary table (overwrites).
-    :return: astropy Table with columns name, pix_id, ra, dec, significance,
-        known_source, sep_from_known_deg, and meta carrying STARTMJD/STOPMJD/
-        NTRANSITS/NSIDE/THRESHOLD/MINSEPDEG.
+    :param header_meta: Optional dict of metadata to attach to the table
+        (STARTMJD/STOPMJD/NTRANSITS/NSIDE/COORDSYS).
+    :param name_prefix: Override for the candidate-name prefix; defaults to
+        ``ARU_<startmjd>`` when present in meta, else ``ARU``.
+    :param quiet: Suppress info-level log lines (useful inside trial loops).
+    :return: astropy Table; see :func:`blind_search` for columns and meta.
     """
-    sigmap, header_meta = _read_sigmap_with_meta(sigmap_file)
     nside = hp.npix2nside(sigmap.size)
+    header_meta = dict(header_meta) if header_meta is not None else {}
 
     eligible_mask = (sigmap != hp.UNSEEN) & np.isfinite(sigmap) & (sigmap >= threshold)
     eligible_pix = np.nonzero(eligible_mask)[0]
-    logger.info(
-        f"{eligible_pix.size} pixels above {threshold:g} sigma "
-        f"(min separation {min_separation_deg:g} deg)"
-    )
+    if not quiet:
+        logger.info(
+            f"{eligible_pix.size} pixels above {threshold:g} sigma "
+            f"(min separation {min_separation_deg:g} deg)"
+        )
 
     if eligible_pix.size == 0:
         kept_pix = np.empty(0, dtype=np.int64)
@@ -129,14 +127,17 @@ def blind_search(
         kept_pix = _greedy_disk_dedup(
             sigmap, eligible_pix, nside, np.deg2rad(min_separation_deg)
         )
-    logger.info(f"{kept_pix.size} candidates after dedup")
+    if not quiet:
+        logger.info(f"{kept_pix.size} candidates after dedup")
 
     ra, dec = hp.pix2ang(nside, kept_pix, lonlat=True)
     sig = sigmap[kept_pix]
 
-    start_mjd = header_meta.get("STARTMJD", 0.0)
+    if name_prefix is None:
+        start_mjd = header_meta.get("STARTMJD")
+        name_prefix = f"ARU_{start_mjd:.2f}" if start_mjd is not None else "ARU"
     names = np.array(
-        [f"ARU_{start_mjd:.2f}_{i:03d}" for i in range(kept_pix.size)], dtype="<U64"
+        [f"{name_prefix}_{i:03d}" for i in range(kept_pix.size)], dtype="<U64"
     )
 
     if catalog_file is not None and kept_pix.size > 0:
@@ -169,6 +170,49 @@ def blind_search(
     if catalog_file is not None:
         table.meta["CATALOG"] = str(catalog_file)
         table.meta["XMATCHTOL"] = float(crossmatch_tolerance_deg)
+
+    return table
+
+
+def blind_search(
+    sigmap_file: Path,
+    threshold: float = 5.0,
+    min_separation_deg: float = 1.0,
+    catalog_file: Path | None = None,
+    crossmatch_tolerance_deg: float = 1.0,
+    outfile: Path | None = None,
+) -> Table:
+    """Find local-maxima candidates above `threshold` in a saved significance
+    HEALPix map, enforcing a minimum angular separation between candidates.
+
+    The dedup is a greedy disk-radius pass: pixels are visited in descending
+    significance order; each accepted pixel suppresses all other eligible
+    pixels within `min_separation_deg`. This matches the angular scale of the
+    top-hat smoothing already applied to the underlying counts maps and
+    avoids fragmenting one source into multiple candidates.
+
+    :param sigmap_file: Path to a significance FITS map written by `save_skymap`.
+    :param threshold: Minimum significance (sigma) for a pixel to be considered.
+    :param min_separation_deg: Minimum angular separation between candidates [deg].
+    :param catalog_file: Optional YAML catalog of known sources (schema as in
+        `aru_like.catalogs.retrieve_sources`). When given, each candidate is
+        tagged with the nearest known source within `crossmatch_tolerance_deg`.
+    :param crossmatch_tolerance_deg: Angular tolerance for cross-matching [deg].
+    :param outfile: If given, write the resulting table to this path as a FITS
+        binary table (overwrites).
+    :return: astropy Table with columns name, pix_id, ra, dec, significance,
+        known_source, sep_from_known_deg, and meta carrying STARTMJD/STOPMJD/
+        NTRANSITS/NSIDE/THRESHOLD/MINSEPDEG.
+    """
+    sigmap, header_meta = _read_sigmap_with_meta(sigmap_file)
+    table = blind_search_on_array(
+        sigmap,
+        threshold=threshold,
+        min_separation_deg=min_separation_deg,
+        catalog_file=catalog_file,
+        crossmatch_tolerance_deg=crossmatch_tolerance_deg,
+        header_meta=header_meta,
+    )
 
     if outfile is not None:
         table.write(outfile, format="fits", overwrite=True)

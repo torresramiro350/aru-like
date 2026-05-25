@@ -17,6 +17,8 @@ requires-python = ">=3.12"
 [project.scripts]
 smoothedmap = "aru_like.scripts.map_smoothing:main"
 arumap = "aru_like.scripts.aru_sigmaps:main"
+arufar = "aru_like.scripts.aru_far:main"
+aruinject = "aru_like.scripts.aru_inject:main"
 
 [tool.pixi.workspace]
 
