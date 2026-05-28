@@ -28,41 +28,13 @@ from aru_like.logging import get_logger
 logger = get_logger(__name__)
 
 
-def _run_healpix(args: argparse.Namespace) -> int:
-    """Run the HEALPix greedy-dedup blind search and print/write the result."""
+def _run_segmentation(args: argparse.Namespace) -> int:
+    """Run the photutils segmentation blind search and print/write the result."""
     from aru_like.sigmaps.blind_search import blind_search
 
     t0 = time.perf_counter()
     try:
         table = blind_search(
-            sigmap_file=args.sigmap_file,
-            threshold=args.threshold,
-            min_separation_deg=args.min_sep,
-            catalog_file=args.catalog,
-            crossmatch_tolerance_deg=args.xmatch_tol,
-            outfile=args.outfile,
-            name_prefix=args.name_prefix,
-        )
-    except Exception as exc:
-        logger.error(f"blind_search failed: {exc}", exc_info=True)
-        return 1
-
-    elapsed = time.perf_counter() - t0
-    logger.info(f"Completed in {elapsed:.2f} s — {len(table)} candidate(s) found.")
-
-    if args.outfile is None:
-        table.pprint_all()
-
-    return 0
-
-
-def _run_segmentation(args: argparse.Namespace) -> int:
-    """Run the photutils segmentation blind search and print/write the result."""
-    from aru_like.sigmaps.blind_search import blind_search_segmentation
-
-    t0 = time.perf_counter()
-    try:
-        table = blind_search_segmentation(
             skymap_filepath=args.sigmap_file,
             src_pix_radius=args.src_radius,
             threshold=args.threshold,
@@ -98,63 +70,6 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="subcommand", metavar="SUBCOMMAND")
     subparsers.required = True
-
-    hp_parser = subparsers.add_parser(
-        "healpix",
-        help="Greedy disk-dedup search (fast, suitable for MC loops).",
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-    )
-    hp_parser.add_argument(
-        "sigmap_file", type=Path, help="Path to a HEALPix significance FITS map."
-    )
-    hp_parser.add_argument(
-        "--threshold",
-        "-t",
-        type=float,
-        default=5.0,
-        metavar="SIGMA",
-        help="Minimum significance threshold [sigma].",
-    )
-    hp_parser.add_argument(
-        "--min-sep",
-        type=float,
-        default=1.0,
-        metavar="DEG",
-        dest="min_sep",
-        help="Minimum angular separation between candidates [deg].",
-    )
-    hp_parser.add_argument(
-        "--catalog",
-        type=Path,
-        default=None,
-        metavar="FILE",
-        help="Path to a YAML catalog for known-source cross-match.",
-    )
-    hp_parser.add_argument(
-        "--xmatch-tol",
-        type=float,
-        default=1.0,
-        metavar="DEG",
-        dest="xmatch_tol",
-        help="Angular tolerance for cross-matching [deg].",
-    )
-    hp_parser.add_argument(
-        "--outfile",
-        "-o",
-        type=Path,
-        default=None,
-        metavar="FILE",
-        help="Write results to this FITS file instead of stdout.",
-    )
-    hp_parser.add_argument(
-        "--name-prefix",
-        type=str,
-        default=None,
-        metavar="PREFIX",
-        dest="name_prefix",
-        help="Override for the candidate-name prefix (default: ARU_<startmjd>).",
-    )
-    hp_parser.set_defaults(handler=_run_healpix)
 
     seg_parser = subparsers.add_parser(
         "segmentation",
