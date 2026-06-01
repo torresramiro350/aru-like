@@ -30,6 +30,9 @@ and [2FAV](https://iopscience.iop.org/article/10.3847/1538-4357/aa8092) catalog 
 This aims to be a tool for the monitoring of the TeV gamma-ray sky with wide field-of-view
 experiments (more documentation to be added later).
 
+> [!CAUTION]
+> This code is its alpha release and under heavy development.
+
 ## Methodology
 
 Below is a simple breakdown of the overall project approach:
@@ -46,21 +49,16 @@ Below is a simple breakdown of the overall project approach:
 
 ## Environment
 
-> [!CAUTION]
-> This code is its alpha release and under heavy development.
-
-<!-- Package can be installed via `pip`. Built using [uv](https://docs.astral.sh/uv/). -->
-
 > [!NOTE]
 > Eventually this will released, but for now clone the repo and run
 
-Package can be installed with [pixi](https://pixi.prefix.dev/latest/) package manager to
-handle all dependencies and ensure reproducible work environments
+Package can be installed with [pixi](https://pixi.prefix.dev/latest/) package manager
+to handle all dependencies and ensure reproducible work environments
 
 ### Build and install the project
 
 ```bash
-git clone git@github.com:LHAASO-SJTU/aru-like.git
+git clone -b dev git@github.com:LHAASO-SJTU/aru-like.git
 cd aru-like
 pixi install
 pixi run build
