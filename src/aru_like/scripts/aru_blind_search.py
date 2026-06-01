@@ -68,18 +68,18 @@ def _build_parser() -> argparse.ArgumentParser:
         description="Blind source search on HEALPix significance sky maps.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    subparsers = parser.add_subparsers(dest="subcommand", metavar="SUBCOMMAND")
-    subparsers.required = True
+    # subparsers = parser.add_subparsers(dest="subcommand", metavar="SUBCOMMAND")
+    # subparsers.required = True
 
-    seg_parser = subparsers.add_parser(
-        "segmentation",
-        help="Photutils connected-component segmentation search.",
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-    )
-    seg_parser.add_argument(
+    # parser = subparsers.add_parser(
+    #     "segmentation",
+    #     help="Photutils connected-component segmentation search.",
+    #     formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    # )
+    parser.add_argument(
         "sigmap_file", type=Path, help="Path to a HEALPix significance FITS map."
     )
-    seg_parser.add_argument(
+    parser.add_argument(
         "--threshold",
         "-t",
         type=float,
@@ -87,7 +87,7 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="SIGMA",
         help="Detection threshold in map units (sigma).",
     )
-    seg_parser.add_argument(
+    parser.add_argument(
         "--src-radius",
         type=int,
         default=3,
@@ -95,7 +95,7 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="src_radius",
         help="Expected source radius in projected pixels.",
     )
-    seg_parser.add_argument(
+    parser.add_argument(
         "--test-radius",
         type=float,
         default=10.0,
@@ -103,7 +103,7 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="test_radius",
         help="Angular half-size of each reprojection patch [deg].",
     )
-    seg_parser.add_argument(
+    parser.add_argument(
         "--resolution",
         type=float,
         default=3.0,
@@ -111,7 +111,7 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="resolution",
         help="Angular size of one projected pixel [arcmin].",
     )
-    seg_parser.add_argument(
+    parser.add_argument(
         "--outfile",
         "-o",
         type=Path,
@@ -119,7 +119,7 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="Write results to this FITS file instead of stdout.",
     )
-    seg_parser.set_defaults(handler=_run_segmentation)
+    parser.set_defaults(handler=_run_segmentation)
 
     return parser
 
