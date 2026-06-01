@@ -82,8 +82,9 @@ top-hat smoothing.
 > The cli apps below are accessible from anywhere
 
 ```bash
-smoothedmap --help
-arumap --help
+smoothedmap --help # smooth maps
+arumap --help # estimate TS/significance maps
+arublind --help # perform blind search and return source candidates
 ```
 
 ### Generate a smoothed map
