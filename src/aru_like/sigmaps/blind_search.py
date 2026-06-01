@@ -110,7 +110,11 @@ def blind_search_on_array(
     list_of_sources: List[Table] = []
     width = test_radius / 2
     height = test_radius / 2
-    min_npix = int(np.pi * src_pix_radius**2)
+
+    if src_pix_radius == 0:
+        min_npix = 1
+    else:
+        min_npix = int(np.ceil(np.pi * src_pix_radius**2))
 
     nside_search: int = 8
     nregions = hp.nside2npix(nside_search)
