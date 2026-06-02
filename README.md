@@ -58,7 +58,7 @@ to handle all dependencies and ensure reproducible work environments
 ### Build and install the project
 
 ```bash
-git clone -b dev git@github.com:LHAASO-SJTU/aru-like.git
+git clone git@github.com:LHAASO-SJTU/aru-like.git
 cd aru-like
 pixi install
 pixi run build
