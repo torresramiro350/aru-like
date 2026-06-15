@@ -87,7 +87,7 @@ docstring-code-line-length = 60
 skip-magic-trailing-comma = true
 
 [tool.scikit-build]
-cmake.version = "3.25"
+cmake.version = "CMakeLists.txt"
 cmake.build-type = "Release"
 wheel.packages = ["src/aru_like"]
 
