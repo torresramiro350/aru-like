@@ -1,28 +1,26 @@
-[build-system]
-requires = ["scikit-build-core", "pybind11"]
-build-backend = "scikit_build_core.build"
-
 [project]
-authors = [
-  { name = "Ramiro Torres-Escobedo", email = "rtorrese@proton.me" },
-  { name = "Sergio Hernandez Cadena", email = "skerzot@gmail.com" },
-]
 name = "aru-like"
 version = "0.1.0"
 description = "A package for search of flaring activity in the TeV gamma-ray sky"
 readme = "README.md"
 requires-python = ">=3.12"
-
+authors = [
+  { name = "Ramiro Torres-Escobedo", email = "rtorrese@proton.me" },
+  { name = "Sergio Hernandez Cadena", email = "skerzot@gmail.com" },
+]
 
 [project.scripts]
-smoothedmap = "aru_like.scripts.map_smoothing:main"
-arumap = "aru_like.scripts.aru_sigmaps:main"
+arublind = "aru_like.scripts.aru_blind_search:main"
 arufar = "aru_like.scripts.aru_far:main"
 aruinject = "aru_like.scripts.aru_inject:main"
-arublind = "aru_like.scripts.aru_blind_search:main"
+arumap = "aru_like.scripts.aru_sigmaps:main"
+smoothedmap = "aru_like.scripts.map_smoothing:main"
+
+[build-system]
+requires = ["pybind11", "scikit-build-core"]
+build-backend = "scikit_build_core.build"
 
 [tool.pixi.workspace]
-
 channels = ["conda-forge"]
 platforms = ["osx-arm64", "linux-64"]
 version = "0.1.0"
@@ -67,19 +65,14 @@ compdb = { cmd = "ln -sf build/compile_commands.json compile_commands.json", dep
   "configure",
 ] }
 build = { cmd = "cmake --build build --parallel", depends-on = ["compdb"] }
-install = "uv pip install . --no-build-isolation"
+install = { cmd = "uv pip install . --no-build-isolation", depends-on = [
+  "build"
+] }
 dev = { depends-on = ["build", "install"] }
 
 [tool.pixi.environments]
 default = { features = [], solve-group = "default" }
 dev = { features = ["dev"], solve-group = "default" }
-
-[tool.ty.environment]
-python-platform = "linux"
-python-version = "3.12"
-
-[tool.ty.analysis]
-respect-type-ignore-comments = true
 
 [tool.ruff]
 line-length = 88
@@ -94,6 +87,13 @@ docstring-code-line-length = 60
 skip-magic-trailing-comma = true
 
 [tool.scikit-build]
-cmake.minimum-version = "3.20"
+cmake.version = "3.25"
 cmake.build-type = "Release"
 wheel.packages = ["src/aru_like"]
+
+[tool.ty.environment]
+python-platform = "linux"
+python-version = "3.12"
+
+[tool.ty.analysis]
+respect-type-ignore-comments = true
