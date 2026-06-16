@@ -202,7 +202,7 @@ def save_smoothed_map_energy(
     (nside, MJD range, energy range, ntransits).
 
     :param map_filepath: Path to the input energy map file.
-    :param psf_radius: Top-hat smoothing radius in radians.
+    :param psf_radius: Top-hat smoothing radius in degrees.
     :param declination_range_min: Lower bound of the declination ROI in degrees.
     :param declination_range_max: Upper bound of the declination ROI in degrees.
     :param outfile_path: Path for the output HDF5 file.
@@ -219,7 +219,7 @@ def save_smoothed_map_energy(
 
         smoothed_map = smooth_map(
             data_map,
-            roi_radius=psf_radius,
+            roi_radius=np.deg2rad(psf_radius),
             dec_min=np.deg2rad(declination_range_min),
             dec_max=np.deg2rad(declination_range_max),
         )

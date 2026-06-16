@@ -3,7 +3,7 @@ from pathlib import Path
 
 from aru_like import get_num_threads, set_num_threads
 from aru_like.logging import get_logger, setup_logging
-from aru_like.smoothing import save_smoothed_map
+from aru_like.smoothing import save_smoothed_map, save_smoothed_map_energy
 
 setup_logging()
 logger = get_logger(__name__)
@@ -42,7 +42,15 @@ def _smooth_energy_maps(args: argparse.Namespace) -> None:
     set_num_threads(args.nworkers)
     logger.info(f"Will run smoothing with {get_num_threads()} parallel workers")
 
-    print("Smoothing energy map")
+    logger.info("Smoothing energy-binned map")
+
+    save_smoothed_map_energy(
+        args.map_infile,
+        args.psf_radius,
+        declination_range_min=args.declination_range_min,
+        declination_range_max=args.declination_range_max,
+        outfile_path=args.outdir / f"{args.map_infile.stem}_smoothed.hd5",
+    )
 
 
 def main() -> None:
@@ -103,7 +111,7 @@ def main() -> None:
     )
     energy_parser.add_argument(
         "map_infile",
-        type=str,
+        type=Path,
         help="Path to daily map with events groupped by energy range",
     )
     energy_parser.add_argument(
