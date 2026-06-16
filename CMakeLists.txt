@@ -10,7 +10,7 @@ pkg_check_modules(CFITSIO REQUIRED IMPORTED_TARGET cfitsio)
 
 find_package(pybind11 REQUIRED)
 
-find_package(OpenMP)
+find_package(OpenMP REQUIRED)
 
 pybind11_add_module(top_hat_smooth src/top_hat_smooth.cpp)
 
