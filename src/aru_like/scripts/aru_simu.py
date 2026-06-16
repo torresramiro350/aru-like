@@ -1,3 +1,14 @@
+"""CLI entry point for ARU sensitivity studies
+
+Usage
+-----
+    arublind <scaled_counts_map_a> <scaled_counts_map_b> [options]
+
+Module is designed to study and validate the ARU null hypothesis distribution
+by correctly measuring the statistical significance from Poisson fluctuations
+in the scaled expected counts maps.
+"""
+
 import argparse
 import collections
 from pathlib import Path
@@ -28,7 +39,10 @@ def main() -> None:
     Perform simulation studies with the definition of the ARU methodology for
     transient catalog
     """
-    parser = argparse.ArgumentParser(description="Perform simulation studies with ARU")
+    parser = argparse.ArgumentParser(
+        description="Validate the ARU null hypothesis distribution by correctly "
+        "sampling Poisson fluctuations of the scaled expected counts maps"
+    )
     parser.add_argument(
         "input_smoothed_map_short_term_a",
         type=Path,
@@ -103,8 +117,8 @@ def main() -> None:
     ):
         null_hypothesis_maptree[bin_id], alt_hypothesis_maptree[bin_id] = (
             get_loglike_map(
-                short_term_maptree_b[bin_id]["data"],
                 short_term_maptree_a[bin_id]["data"],
+                short_term_maptree_b[bin_id]["data"],
             )
         )
 
@@ -143,7 +157,7 @@ def main() -> None:
     )
 
     bin_id_list = list(null_hypothesis_maptree.keys())
-    tsmap_name = args.input_smoothed_map_short_term.stem.replace("_smoothed", "")
+    tsmap_name = args.input_smoothed_map_short_term_a.stem.replace("_smoothed", "")
 
     logger.info("All bins - combined the highest fHit bins")
     logger.info(f"Number of bins: {len(bin_id_list)}")
