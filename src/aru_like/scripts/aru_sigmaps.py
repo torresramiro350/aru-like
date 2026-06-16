@@ -142,6 +142,8 @@ def main() -> None:
         short_term_maptree[high_fhit_bins[0]]["data"], dtype=float
     )
 
+    in_fov = short_term_maptree[high_fhit_bins[0]]["data"] != hp.UNSEEN
+
     for bin_id in tqdm(
         high_fhit_bins, total=len(high_fhit_bins), desc="Processing high fHit bins"
     ):
@@ -153,15 +155,14 @@ def main() -> None:
             ltbkg=long_term_maptree[bin_id]["bkg"],
             stbkg=short_term_maptree[bin_id]["bkg"],
         )
-        valid = exp != hp.UNSEEN
-        combined_high_fhit_exp_long_term[valid] += exp[valid]
-        combined_high_fhit_short_term[valid] += short_term_maptree[bin_id]["data"][
-            valid
+        combined_high_fhit_exp_long_term[in_fov] += exp[in_fov]
+        combined_high_fhit_short_term[in_fov] += short_term_maptree[bin_id]["data"][
+            in_fov
         ]
 
     # out-of-FOV pixels were never accumulated — restore the sentinel
-    combined_high_fhit_exp_long_term[~valid] = hp.UNSEEN
-    combined_high_fhit_short_term[~valid] = hp.UNSEEN
+    combined_high_fhit_exp_long_term[~in_fov] = hp.UNSEEN
+    combined_high_fhit_short_term[~in_fov] = hp.UNSEEN
 
     (
         null_hypothesis_maptree[high_fhit_bins[0]],
