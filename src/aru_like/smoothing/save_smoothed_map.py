@@ -8,6 +8,7 @@ from tqdm import tqdm
 
 from ..logging import get_logger, setup_logging
 from ..maptrees import load_maptree_data, load_maptree_metadata
+from ..maptrees import load_maphd5_data,load_maphd5_metadata
 from ..response import get_all_dec_bins, get_psf_containment_radii
 from ..typing import MaptreeContainer, MaptreeMetadataContainer, ndarrf64
 from .top_hat_smoothing import smooth_map
@@ -49,7 +50,16 @@ def save_smoothed_map(
     source_declination: float | None = None,
 ):
 
-    maptree_metadata = load_maptree_metadata(maptree_infile)
+    # Assuming that the user always pass a file
+
+    if str(maptree_infile).lower().endswith(".root"):
+
+        maptree_metadata = load_maptree_metadata(maptree_infile)
+
+    if str(maptree_infile).lower().endswith(("hd5","hdf5")):
+
+        maptree_metadata = load_maphd5_metadata(maptree_infile)
+
     radii_per_dec, lower_edges = get_psf_containment_radii(
         response_infile,
         source_declination=source_declination,
@@ -58,12 +68,12 @@ def save_smoothed_map(
 
     with h5py.File(outfile_path, "w", libver="latest") as iohd5:
         outmaptree = iohd5.create_group("maptree")
-        obs_group = outmaptree.create_group("data")
-        bkg_group = outmaptree.create_group("bkg")
+        obs_group  = outmaptree.create_group("data")
+        bkg_group  = outmaptree.create_group("bkg")
 
-        outmaptree.attrs["nside"] = maptree_metadata["nside"]
-        outmaptree.attrs["startmjd"] = maptree_metadata["startmjd"]
-        outmaptree.attrs["stopmjd"] = maptree_metadata["stopmjd"]
+        outmaptree.attrs["nside"]     = maptree_metadata["nside"]
+        outmaptree.attrs["startmjd"]  = maptree_metadata["startmjd"]
+        outmaptree.attrs["stopmjd"]   = maptree_metadata["stopmjd"]
         outmaptree.attrs["ntransits"] = maptree_metadata["ntransits"]
 
         for bin_id in tqdm(
@@ -71,7 +81,15 @@ def save_smoothed_map(
             total=len(maptree_metadata["analysis_bins"]),
             desc="Smoothing data and background maps",
         ):
-            data_map, bkg_map = load_maptree_data(Path(maptree_infile), bin_id)
+
+            if str(maptree_infile).lower().endswith(".root"):
+
+                data_map,bkg_map = load_maptree_data(Path(maptree_infile),bin_id)
+
+            if str(maptree_infile).lower().endswith(("hd5","hdf5")):
+
+                data_map,bkg_map = load_maphd5_data(Path(maptree_infile),bin_id)
+
             # NOTE: compute psf map on the fly (avoids high memory usage)
             if source_declination is None:
                 all_dec_bins = get_all_dec_bins(
