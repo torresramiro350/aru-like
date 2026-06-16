@@ -2,14 +2,9 @@
 
 Usage
 -----
-    arublind healpix  <sigmap_file> [options]
-    arublind segmentation <sigmap_file> [options]
+    arublind <sigmap_file> [options]
 
-The ``healpix`` subcommand uses a greedy disk-deduplication algorithm
-(:func:`~aru_like.sigmaps.blind_search.blind_search`) that is fast and suitable
-for Monte Carlo sensitivity studies.
-
-The ``segmentation`` subcommand uses photutils connected-component labelling
+The module uses photutils connected-component labelling
 (:func:`~aru_like.sigmaps.blind_search.blind_search_segmentation`) to detect
 and characterise extended sources.
 """
