@@ -13,6 +13,7 @@ authors = [
 arublind = "aru_like.scripts.aru_blind_search:main"
 arufar = "aru_like.scripts.aru_far:main"
 aruinject = "aru_like.scripts.aru_inject:main"
+arusimu = "aru_like.scripts.aru_simu:main"
 arumap = "aru_like.scripts.aru_sigmaps:main"
 smoothedmap = "aru_like.scripts.map_smoothing:main"
 
