@@ -41,7 +41,8 @@ def get_fov_filter(min_dec_range: float, max_dec_range: float, nside: int) -> nd
 
 
 def get_exp_counts_map(ltdata: ndarrf64, ltbkg: ndarrf64, stbkg: ndarrf64) -> ndarrf64:
-    """compute the expected counts map using the ratio of the short term and long term
+    """
+    Compute the expected counts map using the ratio of the short term and long term
     background maps as the scaling factor. The array accepts a filter so only the pixels
     that coincide with the field of view of the experiment are considered. Any other pixels
     are ignored as there is no data for them.
@@ -59,3 +60,17 @@ def get_exp_counts_map(ltdata: ndarrf64, ltbkg: ndarrf64, stbkg: ndarrf64) -> nd
     expcount[~mask] = (ltdata[~mask] * stbkg[~mask]) / ltbkg[~mask]
 
     return expcount
+
+
+def get_exp_counts_map_from_exposure(
+    ltdata: ndarrf64, exposure_ratio_map: ndarrf64
+) -> ndarrf64:
+    """
+    Estimate the expected counts using the exposure map estimated from the ratio
+    of exposures from long-term to short-term.
+
+    :param ltdata: long-term observed counts map
+    :param exposure_ratio_map: exposure map (ratio of short to long-term)
+    :return: expected counts maps for the period of short-term
+    """
+    return ltdata * exposure_ratio_map

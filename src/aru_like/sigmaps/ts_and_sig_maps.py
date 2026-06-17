@@ -182,6 +182,8 @@ def save_skymap(
     start_mjd: float,
     stop_mjd: float,
     transits: float,
+    energy_min: float | None = None,
+    energy_max: float | None = None,
     overwrite: bool = True,
     skymap_type: str = "TS",
 ) -> None:
@@ -227,13 +229,16 @@ def save_skymap(
         header["NAXIS1"] = (ts_map.shape[0], "Number of axes")
         header["STARTMJD"] = (start_mjd, "Starting observation time [MJD]")
         header["STOPMJD"] = (stop_mjd, "Stopping observation time [MJD]")
-        header["transits"] = (transits, "Number of transits")
+        header["TRANSITS"] = (transits, "Number of transits")
         header["NSIDE"] = (hp.npix2nside(ts_map.size), "Healpix nside")
         header["ORDERING"] = ("RING", "Healpix ordering scheme (RING or NEST)")
         header["COORDSYS"] = (
             "C",
             "Coordinate system (C for equatorial, G for galactic)",
         )
+        if energy_min is not None and energy_max is not None:
+            header["ENERGY_MIN"] = energy_min
+            header["ENERGY_MAX"] = energy_max
         header["DATE"] = (datetime.now().strftime("%Y-%m-%d"), "File creation date")
 
     logger.info(f"Saved {path_to_file}")

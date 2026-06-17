@@ -6,6 +6,12 @@ from astropy.io import fits
 from aru_like.typing.types_catalog import ndarrf64
 
 
+def load_exposure_map(file_path: Path) -> ndarrf64:
+    """Load exposure map to perform scaling of long-term observations"""
+    exp_hpx_map = hp.read_map(file_path)
+    return exp_hpx_map
+
+
 def load_energy_map(file_path: Path) -> tuple[dict, ndarrf64]:
     """Load an energy-binned HEALPix skymap from a FITS file.
 
