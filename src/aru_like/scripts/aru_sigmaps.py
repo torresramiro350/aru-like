@@ -160,7 +160,10 @@ def _estimate_ts_and_significance_from_fhit_maptree(args: argparse.Namespace) ->
 
 
 def _estimate_ts_and_significance_from_energy_map(args: argparse.Namespace) -> None:
-    logger.info("Processing TS and signifcance maps")
+
+    args.outdir.mkdir(parents=True, exist_ok=True)
+
+    logger.info("Reading short-term map data")
 
 
 def main() -> None:
