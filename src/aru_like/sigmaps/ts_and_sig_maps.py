@@ -66,8 +66,6 @@ def get_ts_map(
     :param alt_hyp_map: alternative hypothesis log-likelihood maps corresponding to each
     analysis bin
     :param analysis_bins: list of analysis bins, i.e., bin ids
-    :param fov_mask: boolean array specifying which pixels are within the fov of the
-    experiment
     :return: ts map with the same shape as the original map showing any plaussible flaring
     activity.
     """
@@ -86,6 +84,24 @@ def get_ts_map(
     llratio: ndarrf64 = -2 * (null_hyp_tot - alt_hyp_tot)
     llratio[~valid] = hp.UNSEEN
 
+    return llratio
+
+
+def ts_map_fava(null_hyp_map: ndarrf64, alt_hyp_map: ndarrf64) -> ndarrf64:
+    """
+    Compute the log-likelihood ratio test otherwise known as test statistic map (ts).
+    We use the TS as a way to distinguish between two hypotheses and determine whether the
+    observed counts come from constant emission or from constant emission plus any flaring
+    activity.
+
+    The ts map is computed by the expression 2 * (null_log-likelihood - alternative log-likelihood).
+
+    :param null_hyp_maps: null hypothesis log-likelihood map
+    :param alt_hyp_map: alternative hypothesis log-likelihood map
+    """
+    valid = null_hyp_map != hp.UNSEEN
+    llratio = -2 * (null_hyp_map - alt_hyp_map)
+    llratio[~valid] = hp.UNSEEN
     return llratio
 
 
