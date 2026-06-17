@@ -24,79 +24,7 @@ from aru_like.typing import ndarrf64
 logger = get_logger(__name__)
 
 
-def display_power_spectrum(ts_map: ndarrf64, outdir: Path) -> None:
-    import matplotlib.pyplot as plt
-
-    LMAX = 1024
-    cl = hp.anafast(ts_map, lmax=LMAX)
-    ell = np.arange(len(cl))
-
-    fig, ax = plt.subplots(figsize=(9, 6))
-    ax.plot(ell, ell * (ell + 1) * cl)
-    ax.set_xlabel(r"$\ell$", fontsize=18)
-    ax.set_ylabel(r"$\ell(\ell+1)C_{\ell}$", fontsize=18)
-    ax.set_ylim(0, 5)
-    ax.grid()
-    fig.tight_layout()
-    fig.savefig(outdir / "angularpowerspectrum.png", dpi=300)
-    plt.close(fig)
-
-
-def main() -> None:
-    """
-    Example showing how to compute a ts map using the definition of the ARU methodology for
-    transient catalog
-    """
-    parser = argparse.ArgumentParser(
-        description="Generate the TS and significance sky maps"
-    )
-    parser.add_argument(
-        "input_smoothed_map_short_term",
-        type=Path,
-        help="Path to short term smoothed map",
-    )
-    parser.add_argument(
-        "input_smoothed_map_long_term", type=Path, help="Path to long term smoothed map"
-    )
-    parser.add_argument(
-        "--low-bins",
-        dest="low_bins",
-        type=str,
-        nargs="+",
-        required=True,
-        help="Low fHit bins",
-    )
-    parser.add_argument(
-        "--high-bins",
-        dest="high_bins",
-        type=str,
-        nargs="+",
-        required=True,
-        help="High fHit bins",
-    )
-    parser.add_argument(
-        "--ra",
-        dest="ra_coord",
-        type=float,
-        default=83.63,
-        help="Right ascension of the center of the map [degree]",
-    )
-    parser.add_argument(
-        "--dec",
-        dest="dec_coord",
-        type=float,
-        default=22.02,
-        help="Declination of the center of the map [degree]",
-    )
-    parser.add_argument(
-        "--figs", dest="generate_figures", action="store_true", help="Generate 2D maps"
-    )
-    parser.add_argument(
-        "--outdir", type=Path, default=Path.cwd(), help="Path to output directory"
-    )
-
-    args = parser.parse_args()
-
+def _estimate_ts_and_significance_from_fhit_maptree(args: argparse.Namespace) -> None:
     low_fhit_bins = args.low_bins
     high_fhit_bins = args.high_bins
 
@@ -229,3 +157,103 @@ def main() -> None:
         )
 
     logger.info("Done")
+
+
+def _estimate_ts_and_significance_from_energy_map(args: argparse.Namespace) -> None:
+    logger.info("Processing TS and signifcance maps")
+
+
+def main() -> None:
+    """
+    Estimate TS signifcance according to the definition of the ARU methodology for
+    transient catalog
+    """
+
+    # global options
+    global_parser = argparse.ArgumentParser(add_help=False)
+    global_parser.add_argument(
+        "--outdir", type=Path, default=Path.cwd(), help="Path to output directory"
+    )
+    global_parser.add_argument(
+        "--ra",
+        dest="ra_coord",
+        type=float,
+        default=83.63,
+        help="Right ascension of the center of the map [degree]",
+    )
+    global_parser.add_argument(
+        "--dec",
+        dest="dec_coord",
+        type=float,
+        default=22.02,
+        help="Declination of the center of the map [degree]",
+    )
+    global_parser.add_argument(
+        "--figs", dest="generate_figures", action="store_true", help="Generate 2D maps"
+    )
+
+    parser = argparse.ArgumentParser(
+        description="Generate the TS and significance sky maps"
+    )
+
+    subparsers = parser.add_subparsers(dest="subcommand", metavar="SUBCOMMAND")
+    subparsers.required = True
+
+    # Use fhit maps
+    fhit_parser = subparsers.add_parser(
+        "fhit-maps",
+        help="Use fhit convention",
+        parents=[global_parser],
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    fhit_parser.add_argument(
+        "input_smoothed_map_short_term",
+        type=Path,
+        help="Path to short term smoothed map",
+    )
+    fhit_parser.add_argument(
+        "input_smoothed_map_long_term", type=Path, help="Path to long term smoothed map"
+    )
+    fhit_parser.add_argument(
+        "--low-bins",
+        dest="low_bins",
+        type=str,
+        nargs="+",
+        required=True,
+        help="Low fHit bins",
+    )
+    fhit_parser.add_argument(
+        "--high-bins",
+        dest="high_bins",
+        type=str,
+        nargs="+",
+        required=True,
+        help="High fHit bins",
+    )
+
+    energy_parser = subparsers.add_parser(
+        "energy-maps",
+        help="Use energy-binned maps",
+        parents=[global_parser],
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    energy_parser.add_argument(
+        "input_smoothed_map_short_term",
+        type=Path,
+        help="Path to short-term energy-binned smoothed map",
+    )
+    energy_parser.add_argument(
+        "input_smoothed_map_long_term",
+        type=Path,
+        help="Path to long-term energy-binned smoothed map",
+    )
+    energy_parser.add_argument(
+        "--exposure-map", type=Path, help="Exposure map to estimate expected counts map"
+    )
+
+    fhit_parser.set_defaults(handler=_estimate_ts_and_significance_from_fhit_maptree)
+    energy_parser.set_defaults(handler=_estimate_ts_and_significance_from_energy_map)
+    args = parser.parse_args()
+    args.handler(args)
+
+    logger.info("Finished estimating TS and signifance map")

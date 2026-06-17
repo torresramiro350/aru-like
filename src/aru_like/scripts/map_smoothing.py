@@ -58,7 +58,31 @@ def main() -> None:
     view gamma-ray observatories) using the 68% containment of the detector's response
     function as the radius of the hat.
     """
-    parser = argparse.ArgumentParser(description="Smoothing raw-counts map")
+    global_parser = argparse.ArgumentParser(add_help=False)
+    global_parser.add_argument(
+        "--min-dec",
+        dest="declination_range_min",
+        type=float,
+        default=-20,
+        help="Minimum declination from experiment's FOV",
+    )
+    global_parser.add_argument(
+        "--max-dec",
+        dest="declination_range_max",
+        type=float,
+        default=80,
+        help="Maximum declination from experiment's FOV",
+    )
+    global_parser.add_argument(
+        "--outdir", type=Path, default=Path.cwd(), help="Path to output directory"
+    )
+    global_parser.add_argument(
+        "--nworkers", type=int, default=1, help="Number of OpenMP threads for smoothing"
+    )
+
+    parser = argparse.ArgumentParser(
+        description="Apply a top-hat smoothing to gamma-ray maps"
+    )
 
     subparsers = parser.add_subparsers(dest="subcommand", metavar="SUBCOMMAND")
     subparsers.required = True
@@ -68,8 +92,8 @@ def main() -> None:
         "fhit-maps",
         help="Use fhit maps either from a ROOT or HDF5 maptree",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+        parents=[global_parser],
     )
-
     fhit_parser.add_argument("maptree_infile", type=str, help="Path to daily maptree")
     fhit_parser.add_argument("response_infile", type=str, help="Path to response file")
     fhit_parser.add_argument(
@@ -79,35 +103,13 @@ def main() -> None:
         default=None,
         help="Declination of the source",
     )
-    fhit_parser.add_argument(
-        "--min-dec",
-        dest="declination_range_min",
-        type=float,
-        default=-20,
-        help="Minimum declination from experiment's FOV",
-    )
-    fhit_parser.add_argument(
-        "--max-dec",
-        dest="declination_range_max",
-        type=float,
-        default=80,
-        help="Maximum declination from experiment's FOV",
-    )
-    fhit_parser.add_argument(
-        "--outdir", type=Path, default=Path.cwd(), help="Path to output directory"
-    )
-    fhit_parser.add_argument(
-        "--nworkers",
-        type=int,
-        default=1,
-        help="Number of OpenMP threads for smoothing (default: 1)",
-    )
 
     # Use energy maps
     energy_parser = subparsers.add_parser(
         "energy-maps",
         help="Use energy maps with FITS convention",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+        parents=[global_parser],
     )
     energy_parser.add_argument(
         "map_infile",
@@ -118,29 +120,8 @@ def main() -> None:
         "--psf-radius",
         dest="psf_radius",
         type=float,
-        default=None,
         required=True,
         help="PSF radius for energy range of map",
-    )
-    energy_parser.add_argument(
-        "--min-dec",
-        dest="declination_range_min",
-        type=float,
-        default=-20,
-        help="Minimum declination from experiment's FOV",
-    )
-    energy_parser.add_argument(
-        "--max-dec",
-        dest="declination_range_max",
-        type=float,
-        default=80,
-        help="Maximum declination from experiment's FOV",
-    )
-    energy_parser.add_argument(
-        "--nworkers", type=int, default=1, help="Number of OpenMP threads for smoothing"
-    )
-    energy_parser.add_argument(
-        "--outdir", type=Path, default=Path.cwd(), help="Path to output directory"
     )
 
     fhit_parser.set_defaults(handler=_smooth_fhit_maps)
