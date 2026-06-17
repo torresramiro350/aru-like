@@ -8,24 +8,31 @@ logger = get_logger(__name__)
 
 
 def get_fov_filter(min_dec_range: float, max_dec_range: float, nside: int) -> ndarrbool:
-    """Generate a filter for the pixels that are within the field of view of the
-    experiment
+    """Build a boolean mask that identifies pixels outside the experiment's field of view.
 
-    :param min_dec_range: Lower bound for the field of view of the experiment
-    :param max_dec_range: Upper bound for the field of view of the experiment
-    :param nside: HEALPix nside should be the same as those of the skymaps to be
-    processed
-    :return: array of pixels for which to apply a mask according to the healpy/astropy
-    convention. To get the pixels that are within the field of view of the experiment,
-    simply invert the condition by calling the filter as `~fov_filter`
+    Follows the HEALPix/healpy masking convention: ``True`` means the pixel is
+    **masked** (outside the FOV), ``False`` means it is **valid** (inside the FOV).
+    To select in-FOV pixels from a skymap, invert the filter with ``~fov_filter``.
+
+    :param min_dec_range: southern declination bound of the FOV [degrees]
+    :param max_dec_range: northern declination bound of the FOV [degrees]
+    :param nside: HEALPix NSIDE parameter; must match the NSIDE of the skymaps
+        that will be masked with the returned filter
+    :return: boolean array of length ``hp.nside2npix(nside)`` where ``True``
+        flags out-of-FOV pixels
 
     Example usage:
 
-    >>> nside = 1024
-    >>> min_dec, max_dec = -26.0, 64.0
-    >>> fov_filter = get_fov_filter(
-    ...     min_dec=min_dec, max_dec=max_dec, nside=nside
-    ... )
+    .. code-block:: python
+
+        nside = 1024
+        fov_filter = get_fov_filter(
+            min_dec_range=-26.0, max_dec_range=64.0, nside=nside
+        )
+        # apply to a skymap: set out-of-FOV pixels to hp.UNSEEN
+        skymap[fov_filter] = hp.UNSEEN
+        # or select only in-FOV pixels
+        in_fov_values = skymap[~fov_filter]
     """
 
     _, all_sky_lats = hp.pix2ang(
@@ -41,17 +48,26 @@ def get_fov_filter(min_dec_range: float, max_dec_range: float, nside: int) -> nd
 
 
 def get_exp_counts_map(ltdata: ndarrf64, ltbkg: ndarrf64, stbkg: ndarrf64) -> ndarrf64:
-    """
-    Compute the expected counts map using the ratio of the short term and long term
-    background maps as the scaling factor. The array accepts a filter so only the pixels
-    that coincide with the field of view of the experiment are considered. Any other pixels
-    are ignored as there is no data for them.
+    """Compute the expected counts map by rescaling long-term observed counts with the
+    short-to-long-term background ratio.
 
-    :param hawc_mask: boolean array specifying which pixels are valid
-    :param ltdata: long term observed counts
-    :param ltbkg: long term background skymap
-    :param stbkg: short term background skymap
-    :return: skymap containing the expected counts for each pixel
+    The expected counts at each pixel are estimated as:
+
+    .. math::
+
+        N_\\mathrm{exp} = N_\\mathrm{lt,data} \\times \\frac{N_\\mathrm{st,bkg}}{N_\\mathrm{lt,bkg}}
+
+    where the background ratio acts as a time-normalisation factor that projects the
+    long-term observed counts into the short-term observation window.
+
+    Pixels where either ``stbkg`` or ``ltbkg`` is ``hp.UNSEEN`` are set to
+    ``hp.UNSEEN`` in the output map.
+
+    :param ltdata: long-term observed counts skymap
+    :param ltbkg: long-term background counts skymap
+    :param stbkg: short-term background counts skymap
+    :return: expected counts skymap for the short-term period, with ``hp.UNSEEN``
+        for masked or out-of-FOV pixels
     """
 
     mask = (stbkg == hp.UNSEEN) | (ltbkg == hp.UNSEEN)
@@ -65,12 +81,22 @@ def get_exp_counts_map(ltdata: ndarrf64, ltbkg: ndarrf64, stbkg: ndarrf64) -> nd
 def get_exp_counts_map_from_exposure(
     ltdata: ndarrf64, exposure_ratio_map: ndarrf64
 ) -> ndarrf64:
-    """
-    Estimate the expected counts using the exposure map estimated from the ratio
-    of exposures from long-term to short-term.
+    """Compute the expected counts map using a pre-computed exposure ratio map.
 
-    :param ltdata: long-term observed counts map
-    :param exposure_ratio_map: exposure map (ratio of short to long-term)
-    :return: expected counts maps for the period of short-term
+    An alternative to :func:`get_exp_counts_map` for cases where the short-to-long-term
+    exposure ratio has already been derived externally (e.g. from detector live-time or
+    transit maps) rather than estimated from the background skymaps directly.  The
+    expected counts are simply:
+
+    .. math::
+
+        N_\\mathrm{exp} = N_\\mathrm{lt,data} \\times r_\\mathrm{exposure}
+
+    No ``hp.UNSEEN`` masking is applied; any masked pixels in ``exposure_ratio_map``
+    must be handled by the caller before passing the map in.
+
+    :param ltdata: long-term observed counts skymap
+    :param exposure_ratio_map: per-pixel ratio of short-term to long-term exposure
+    :return: expected counts skymap for the short-term period
     """
     return ltdata * exposure_ratio_map
