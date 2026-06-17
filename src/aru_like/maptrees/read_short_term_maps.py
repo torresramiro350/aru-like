@@ -8,11 +8,25 @@ from ..typing import MaptreeMetadataContainer, ndarrf64
 
 
 def load_maptree_metadata(dailymap_path: Path) -> MaptreeMetadataContainer:
-    """Load the metadata from a maptree and organize it into a dictionary
+    """Read observation metadata from a ROOT maptree file.
 
-    :param dailymap_path: Daily maptree in ROOT format
-    :param num_workers: number of processes/cpus to use for the loading of maptree
-    :return: Dictionary of maptree metadata with startmjd, stopmjd and ntransits
+    Extracts the HEALPix resolution, observation window, number of transits, and
+    the list of fhit analysis bins from the ``BinInfo`` tree.  The ``ntransits``
+    value is derived by dividing the total observation duration (stored in hours)
+    by 24.
+
+    Bin names are normalised automatically: if the ROOT file uses zero-padded numeric
+    keys (e.g. ``nHit01``), the bin id is zero-padded to two digits; otherwise the
+    raw bin name string is used as-is.
+
+    :param dailymap_path: path to the short-term maptree in ROOT format
+    :return: ordered dict with keys:
+
+        * ``nside`` — HEALPix NSIDE of the skymaps
+        * ``startmjd`` — start of the observation window [MJD]
+        * ``stopmjd`` — end of the observation window [MJD]
+        * ``ntransits`` — number of source transits in the observation window
+        * ``analysis_bins`` — list of fhit bin id strings
     """
     outmaptree_metadata: collections.OrderedDict[str, float] = collections.OrderedDict()
     with up.open(dailymap_path, handler=up.MemmapSource) as f:
@@ -41,11 +55,18 @@ def load_maptree_metadata(dailymap_path: Path) -> MaptreeMetadataContainer:
 
 
 def load_maptree_data(dailymap_path: Path, bin_id: str) -> tuple[ndarrf64, ...]:
-    """Load the information from a maptree and organize it into a dictionary
+    """Read the observed and background count skymaps for a single fhit bin from a
+    ROOT maptree file.
 
-    :param dailymap_path: Maptree for short period observation in ROOT format
-    :param nworkers: Number of workers to use for multiprocessing
-    :return: dictionary of binned data (both for data and bkg)
+    Applies the same bin-name normalisation as :func:`load_maptree_metadata`: tries
+    the zero-padded key (e.g. ``nHit01``) first, and falls back to the raw ``bin_id``
+    string when zero-padding is not used in the file.
+
+    :param dailymap_path: path to the short-term maptree in ROOT format
+    :param bin_id: fhit analysis bin identifier (e.g. ``"1"`` or ``"GP"``); must
+        match an entry in the ``BinInfo/name`` array of the file
+    :return: ``(data_map, bkg_map)`` — observed counts and background counts skymaps
+        as flat HEALPix arrays of length ``hp.nside2npix(nside)``
     """
 
     with up.open(dailymap_path, handler=up.MemmapSource) as f:
