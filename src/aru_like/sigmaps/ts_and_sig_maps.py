@@ -75,18 +75,19 @@ def get_ts_map(
     """
     from tqdm import tqdm
 
-    bin_id = list(null_hyp_maps.keys())[0]
-    valid = null_hyp_maps[bin_id] != hp.UNSEEN
+    valid = null_hyp_maps[analysis_bins[0]] != hp.UNSEEN
 
-    null_hyp_tot = np.zeros_like(null_hyp_maps[bin_id])
-    alt_hyp_tot = np.zeros_like(null_hyp_maps[bin_id])
+    null_hyp_tot = np.zeros_like(null_hyp_maps[analysis_bins[0]])
+    alt_hyp_tot = np.zeros_like(null_hyp_maps[analysis_bins[0]])
 
     for binid in tqdm(analysis_bins, total=len(analysis_bins), desc="Evaluating TS"):
         null_hyp_tot[valid] += null_hyp_maps[binid][valid]
         alt_hyp_tot[valid] += alt_hyp_maps[binid][valid]
 
-    llratio: ndarrf64 = -2 * (null_hyp_tot - alt_hyp_tot)
-    llratio[~valid] = hp.UNSEEN
+    llratio: ndarrf64 = np.full_like(
+        null_hyp_maps[analysis_bins[0]], fill_value=hp.UNSEEN
+    )
+    llratio[valid] = -2 * (null_hyp_tot[valid] - alt_hyp_tot[valid])
 
     return llratio
 

@@ -92,11 +92,15 @@ def get_exp_counts_map_from_exposure(
 
         N_\\mathrm{exp} = N_\\mathrm{lt,data} \\times r_\\mathrm{exposure}
 
-    No ``hp.UNSEEN`` masking is applied; any masked pixels in ``exposure_ratio_map``
-    must be handled by the caller before passing the map in.
+    Pixels where either ``ltdata`` or ``exposure_ratio_map`` is ``hp.UNSEEN`` are set to
+    ``hp.UNSEEN`` in the output map.
 
     :param ltdata: long-term observed counts skymap
     :param exposure_ratio_map: per-pixel ratio of short-term to long-term exposure
-    :return: expected counts skymap for the short-term period
+    :return: expected counts skymap for the short-term period, with ``hp.UNSEEN``
+           for masked or out-of-FOV pixels
     """
-    return ltdata * exposure_ratio_map
+    mask = (ltdata == hp.UNSEEN) | (exposure_ratio_map == hp.UNSEEN)
+    expcount = np.full_like(ltdata, fill_value=hp.UNSEEN)
+    expcount[~mask] = ltdata[~mask] * exposure_ratio_map[~mask]
+    return expcount
