@@ -1,10 +1,14 @@
 """Monte Carlo trial generator for FAR / FDR studies of the blind search.
 
 The aru-like null hypothesis is `short_term_data ~ Poisson(exp_counts)` with
-`exp_counts = lt_data * st_bkg / lt_bkg`. This module Poisson-resamples the
-already-smoothed expected counts so each trial flows through the existing
-TS / significance pipeline (and the blind search) without redoing the
-expensive C++ smoothing step.
+`exp_counts = lt_original_data * (st_bkg_smooth / lt_bkg_smooth)`. For each
+injection trial this module:
+  1. Poisson-resamples the *unsmoothed* expected counts for both background-only
+    or source-injected maps;
+  2. smooths the fluctuated map;
+  3. runs the TS / significance / blind-search pipeline on the smoothed result.
+
+FAR trials follow the same path via :func:`run_far_trials`.
 """
 
 import collections
@@ -17,6 +21,7 @@ from tqdm import tqdm
 
 from ..logging import get_logger
 from ..processing import get_exp_counts_map
+from ..smoothing import smooth_map
 from ..typing import MaptreeContainer, ndarrf64
 from .blind_search import blind_search_on_array
 from .ts_and_sig_maps import get_loglike_map, get_significance_map, get_ts_map
@@ -25,47 +30,94 @@ logger = get_logger(__name__)
 
 
 def build_exp_counts_maptree(
-    short_term_maptree: MaptreeContainer,
-    long_term_maptree: MaptreeContainer,
+    short_term_maptree_smoothed: MaptreeContainer,
+    long_term_maptree_smoothed: MaptreeContainer,
     low_bins: list[str],
     high_bins: list[str],
+    *,
+    long_term_maptree: MaptreeContainer | None = None,
 ) -> tuple[collections.OrderedDict[str, ndarrf64], list[str]]:
-    """Mirror the per-bin expected-counts construction in `scripts/aru_sigmaps.py`.
+    """Build per-bin unsmoothed expected-counts maps.
 
-    :return: (exp_counts_maptree, bin_id_list). The map has low_bins keyed
-        1:1 to per-bin expected counts, plus one combined entry keyed by
-        ``high_bins[0]`` whose value is the pixelwise sum of expected counts
-        over all high-fHit bins. ``bin_id_list`` is `low_bins + [high_bins[0]]`
-        in the order used by `get_ts_map`.
+    The expected counts are ``lt_data * (st_bkg_smooth / lt_bkg_smooth)``.
+    When *long_term_maptree* is supplied the *data* component comes from that
+    original (unsmoothed) maptree; otherwise the smoothed long-term data are
+    used (legacy behaviour, kept for FAR trials).
+
+    :param short_term_maptree_smoothed: smoothed short-term maptree.
+    :param long_term_maptree_smoothed: smoothed long-term maptree; its ``bkg``
+        maps are always used for the exposure ratio.
+    :param low_bins: fhit bin ids treated individually.
+    :param high_bins: fhit bin ids whose expected counts are summed into a
+        single combined map keyed by ``high_bins[0]``.
+    :param long_term_maptree: optional original (unsmoothed) long-term
+        maptree.  When provided, its ``data`` maps replace the smoothed data
+        for computing the expected counts.
+    :return: ``(exp_counts_maptree, bin_id_list)`` where ``bin_id_list`` is
+        ``low_bins + [high_bins[0]]``.
     """
     exp_counts_maptree: collections.OrderedDict[str, ndarrf64] = (
         collections.OrderedDict()
     )
 
     for bin_id in low_bins:
+        ltdata = (
+            long_term_maptree[bin_id]["data"]
+            if long_term_maptree is not None
+            else long_term_maptree_smoothed[bin_id]["data"]
+        )
         exp_counts_maptree[bin_id] = get_exp_counts_map(
-            ltdata=long_term_maptree[bin_id]["data"],
-            ltbkg=long_term_maptree[bin_id]["bkg"],
-            stbkg=short_term_maptree[bin_id]["bkg"],
+            ltdata=ltdata,
+            ltbkg=long_term_maptree_smoothed[bin_id]["bkg"],
+            stbkg=short_term_maptree_smoothed[bin_id]["bkg"],
         )
 
-    template = short_term_maptree[high_bins[0]]["data"]
+    template = short_term_maptree_smoothed[high_bins[0]]["data"]
     combined_high = np.zeros_like(template, dtype=float)
-    valid = np.zeros_like(combined_high, dtype=bool)
+    valid = template != hp.UNSEEN
     for bin_id in high_bins:
+        ltdata = (
+            long_term_maptree[bin_id]["data"]
+            if long_term_maptree is not None
+            else long_term_maptree_smoothed[bin_id]["data"]
+        )
         exp = get_exp_counts_map(
-            ltdata=long_term_maptree[bin_id]["data"],
-            ltbkg=long_term_maptree[bin_id]["bkg"],
-            stbkg=short_term_maptree[bin_id]["bkg"],
+            ltdata=ltdata,
+            ltbkg=long_term_maptree_smoothed[bin_id]["bkg"],
+            stbkg=short_term_maptree_smoothed[bin_id]["bkg"],
         )
         in_fov = exp != hp.UNSEEN
         combined_high[in_fov] += exp[in_fov]
-        valid |= in_fov
     combined_high[~valid] = hp.UNSEEN
     exp_counts_maptree[high_bins[0]] = combined_high
 
     bin_id_list = list(low_bins) + [high_bins[0]]
     return exp_counts_maptree, bin_id_list
+
+
+def smooth_maptree(
+    maptree: collections.OrderedDict[str, ndarrf64],
+    psf_radii_rad: dict[str, float],
+    dec_min_deg: float,
+    dec_max_deg: float,
+) -> collections.OrderedDict[str, ndarrf64]:
+    """Apply per-bin top-hat smoothing to a maptree of count maps.
+
+    :param maptree: ordered dict of ``{bin_id: skymap}`` to smooth in place.
+    :param psf_radii_rad: per-bin PSF containment radius in **radians**.
+    :param dec_min_deg: southern FOV boundary [degrees].
+    :param dec_max_deg: northern FOV boundary [degrees].
+    :return: new ordered dict with each bin smoothed; out-of-FOV pixels are
+        set to ``hp.UNSEEN`` by the underlying C++ kernel.
+    """
+    dec_min_rad = np.deg2rad(dec_min_deg)
+    dec_max_rad = np.deg2rad(dec_max_deg)
+    smoothed: collections.OrderedDict[str, ndarrf64] = collections.OrderedDict()
+    for bin_id, skymap in maptree.items():
+        smoothed[bin_id] = smooth_map(
+            skymap, psf_radii_rad[bin_id], dec_min_rad, dec_max_rad
+        )
+    return smoothed
 
 
 def sample_null_data(
@@ -230,12 +282,81 @@ def _uniform_in_fov(
     return ra, dec
 
 
+def run_aru_trials(
+    exp_counts_maptree: collections.OrderedDict[str, ndarrf64],
+    bin_id_list: list[str],
+    n_trials: int,
+    psf_radii_rad: dict[str, float],
+    dec_min_deg: float,
+    dec_max_deg: float,
+    seed: int,
+    ndof_eff: int | None = None,
+    header_meta: dict | None = None,
+) -> Table:
+    """Run ``n_trials`` of the ARU pipeline on Poisson-fluctuated maps.
+
+    Per trial:
+
+    1. Draw a Poisson realization of the *unsmoothed* expected counts.
+    2. Smooth the realization with the per-bin PSF radii.
+    3. Compute the TS map and significance map against the smoothed
+       expected counts.
+
+    :param exp_counts_maptree: unsmoothed expected-counts maps, one per bin.
+    :param bin_id_list: ordered list of bin IDs passed to ``get_ts_map``.
+    :param n_trials: number of Monte Carlo trials.
+    :param psf_radii_rad: per-bin PSF containment radius [radians].
+    :param dec_min_deg: southern FOV boundary [degrees].
+    :param dec_max_deg: northern FOV boundary [degrees].
+    :param seed: RNG seed.
+    :param ndof_eff: effective degrees of freedom for the significance map;
+        defaults to ``len(bin_id_list)``.
+    :param header_meta: extra key-value pairs written to the output table meta.
+    :return: one row per trial with columns ``trial_id`` and ``max_sigma``.
+    """
+    if n_trials <= 0:
+        raise ValueError("n_trials must be > 0")
+
+    rng = np.random.default_rng(seed)
+
+    # Smooth expected counts once — fixed TS reference for all trials.
+    exp_counts_smooth = smooth_maptree(
+        exp_counts_maptree, psf_radii_rad, dec_min_deg, dec_max_deg
+    )
+
+    max_sigmas = np.zeros(n_trials, dtype=np.float64)
+
+    for trial in tqdm(range(n_trials), desc="ARU trials"):
+        null_raw = sample_null_data(exp_counts_maptree, rng)
+        data_smooth = smooth_maptree(null_raw, psf_radii_rad, dec_min_deg, dec_max_deg)
+        _, sig_map = ts_and_sig_from_data(
+            data_smooth, exp_counts_smooth, bin_id_list, ndof_eff
+        )
+        valid = sig_map[(sig_map != hp.UNSEEN) & np.isfinite(sig_map)]
+        max_sigmas[trial] = float(valid.max()) if valid.size else 0.0
+
+    table = Table(
+        data={"trial_id": np.arange(n_trials, dtype=np.int64), "max_sigma": max_sigmas}
+    )
+    table["max_sigma"].unit = "sigma"
+    table.meta["NTRIALS"] = int(n_trials)
+    table.meta["SEED"] = int(seed)
+    table.meta["DECMIN"] = float(dec_min_deg)
+    table.meta["DECMAX"] = float(dec_max_deg)
+    if header_meta:
+        for k, v in header_meta.items():
+            table.meta.setdefault(k, v)
+
+    return table
+
+
 def run_injection_trials(
     exp_counts_maptree: collections.OrderedDict[str, ndarrf64],
     bin_id_list: list[str],
     n_trials: int,
     flux_grid: list[float],
     psf_radius_deg: float,
+    psf_radii_rad: dict[str, float],
     match_radius_deg: float,
     dec_min_deg: float,
     dec_max_deg: float,
@@ -247,15 +368,37 @@ def run_injection_trials(
     header_meta: dict | None = None,
 ) -> Table:
     """Inject one source per (trial, flux) at a uniformly random in-FOV
-    position; rerun TS + significance + blind_search; tag detections.
+    position; smooth both the expected and the fluctuated+injected maps;
+    rerun TS + significance + blind_search; tag detections.
 
-    Each trial reuses one null realization across the flux grid (paired
-    comparisons) so the efficiency curve has reduced trial-to-trial variance.
+    Workflow per trial:
 
+    1. Draw one Poisson null realization of the *unsmoothed* expected counts
+       (shared across all fluxes to reduce variance in the efficiency curve).
+    2. For each flux, copy the null realization, inject the source signal into
+       the raw-count map, then smooth both the injected data and the expected
+       counts before passing them to the TS pipeline.
+
+    :param exp_counts_maptree: unsmoothed expected-counts maps, one per bin.
+    :param bin_id_list: ordered list of bin IDs passed to ``get_ts_map``.
+    :param n_trials: number of Monte Carlo trials.
+    :param flux_grid: injected amplitudes [counts/pixel inside injection disc].
+    :param psf_radius_deg: radius of the top-hat disc used to model the source
+        signal in the *unsmoothed* count map [degrees].  For a near-point-source
+        model set this to a value smaller than the PSF smoothing radius.
+    :param psf_radii_rad: per-bin PSF containment radius used for smoothing
+        the fluctuated maps [radians].
+    :param match_radius_deg: angular radius for TP/FP classification [degrees].
+    :param dec_min_deg: southern FOV boundary [degrees].
+    :param dec_max_deg: northern FOV boundary [degrees].
+    :param detection_threshold: significance threshold for blind_search.
+    :param min_separation_deg: minimum candidate separation after dedup.
+    :param seed: RNG seed.
+    :param bin_weights: per-bin injection weight; missing bins get weight 1.
+    :param ndof_eff: effective degrees of freedom for the significance map.
+    :param header_meta: extra key-value pairs written to the output table meta.
     :return: one row per (trial_id, flux) with columns trial_id, flux,
-        ra_inj, dec_inj, detected, recovered_sigma, sep_deg,
-        n_false_alarms. Meta carries NTRIALS, SEED, PSFRAD, MATCHRAD,
-        DETTHRESH, and any header_meta keys.
+        ra_inj, dec_inj, detected, recovered_sigma, sep_deg, n_false_alarms.
     """
     if n_trials <= 0:
         raise ValueError("n_trials must be > 0")
@@ -264,6 +407,11 @@ def run_injection_trials(
 
     rng = np.random.default_rng(seed)
     nside = hp.npix2nside(next(iter(exp_counts_maptree.values())).size)
+
+    # Smooth expected counts once — this is the fixed TS reference for all trials.
+    exp_counts_smooth = smooth_maptree(
+        exp_counts_maptree, psf_radii_rad, dec_min_deg, dec_max_deg
+    )
 
     n_fluxes = len(flux_grid)
     n_rows = n_trials * n_fluxes
@@ -278,14 +426,18 @@ def run_injection_trials(
 
     row = 0
     for trial in tqdm(range(n_trials), desc="Injection trials"):
-        data0 = sample_null_data(exp_counts_maptree, rng)
+        # One null realization shared across all fluxes this trial.
+        null_raw = sample_null_data(exp_counts_maptree, rng)
         ra_inj, dec_inj = _uniform_in_fov(rng, dec_min_deg, dec_max_deg)
         inj_coord = SkyCoord(ra=ra_inj, dec=dec_inj, unit="deg")
 
         for flux in flux_grid:
-            data = collections.OrderedDict((k, v.copy()) for k, v in data0.items())
+            # Copy null data, inject source into the raw-count map, then smooth.
+            data_raw = collections.OrderedDict(
+                (k, v.copy()) for k, v in null_raw.items()
+            )
             inject_source(
-                data,
+                data_raw,
                 ra_deg=ra_inj,
                 dec_deg=dec_inj,
                 counts_per_pixel=float(flux),
@@ -293,8 +445,12 @@ def run_injection_trials(
                 nside=nside,
                 bin_weights=bin_weights,
             )
+            data_smooth = smooth_maptree(
+                data_raw, psf_radii_rad, dec_min_deg, dec_max_deg
+            )
+
             _, sig_map = ts_and_sig_from_data(
-                data, exp_counts_maptree, bin_id_list, ndof_eff
+                data_smooth, exp_counts_smooth, bin_id_list, ndof_eff
             )
             cand = blind_search_on_array(
                 sig_map,
@@ -317,7 +473,8 @@ def run_injection_trials(
                 seps = inj_coord.separation(cand_coords).deg
                 matched = seps <= match_radius_deg
                 if matched.any():
-                    best = int(np.argmin(seps))
+                    # Pick the nearest *matched* candidate, not the nearest overall.
+                    best = int(np.argmin(np.where(matched, seps, np.inf)))
                     detected[row] = True
                     recovered_sigma[row] = float(cand["significance"][best])
                     sep_deg[row] = float(seps[best])

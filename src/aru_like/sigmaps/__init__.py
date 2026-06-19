@@ -9,9 +9,11 @@ from .far_figures import (
 from .trials import (
     build_exp_counts_maptree,
     inject_source,
+    run_aru_trials,
     run_far_trials,
     run_injection_trials,
     sample_null_data,
+    smooth_maptree,
     ts_and_sig_from_data,
 )
 from .ts_and_sig_maps import (
