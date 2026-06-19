@@ -19,6 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
+from aru_like import get_num_threads, set_num_threads
 from aru_like.logging import get_logger
 from aru_like.maptrees import load_maphd5_data, load_maptree_data
 from aru_like.response import (
@@ -96,12 +97,19 @@ def main() -> None:
         "Smoothing assumes a single the declination band to estimate the "
         "PSFs per bin according to the provided declination coordinate.",
     )
+
+    parser.add_argument(
+        "--nworkers", type=int, default=1, help="Number of OpenMP threads for smoothing"
+    )
     parser.add_argument(
         "--outdir", type=Path, default=Path.cwd(), help="Output path to trial maps"
     )
 
     args = parser.parse_args()
     args.outdir.mkdir(parents=True, exist_ok=True)
+
+    set_num_threads(args.nworkers)
+    logger.info(f"Will run smoothing with {get_num_threads()} parallel workers")
 
     logger.info("Reading short-term smoothed maptree")
     short_meta, short_maptree = read_smoothed_map(args.input_smoothed_map_short_term)
