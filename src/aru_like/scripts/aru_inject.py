@@ -21,7 +21,11 @@ import numpy as np
 
 from aru_like.logging import get_logger
 from aru_like.maptrees import load_maphd5_data, load_maptree_data
-from aru_like.response import get_psf_containment_radii
+from aru_like.response import (
+    get_all_dec_bins,
+    get_psf_containment_radii,
+    get_psf_containment_radii_single_dec_bin,
+)
 from aru_like.sigmaps import build_exp_counts_maptree, run_aru_trials
 from aru_like.smoothing import read_smoothed_map
 from aru_like.typing import MaptreeContainer
@@ -121,28 +125,38 @@ def main() -> None:
     )
 
     src_dec = args.source_declination
+    # Note: if the PSF is proven to not variate across the FOV, then a single declination band
+    # is selected.
+    psf_radii_rad: dict[str, float] | dict[str, ndarrf64] = {}
     if src_dec is not None:
         logger.info(
             f"Computing per-bin PSF radii from response file (mid-dec={src_dec:.1f} deg)"
         )
-    # Note: if the PSF is proven to not variate across the FOV, then a single declination band
-    # is selected.
-    _radii_from_response = get_psf_containment_radii(
-        args.response, source_declination=src_dec, nside=int(short_meta["nside"])
-    )
-    # Response files with numeric bin IDs zero-pad to two digits (e.g. "09");
-    # CLI bin IDs may not be padded. Try both forms so the lookup is robust.
-    psf_radii_rad: dict[str, float] | dict[str, ndarrf64] = {}
-    for bin_id in bin_id_list:
-        if bin_id in _radii_from_response:
-            psf_radii_rad[bin_id] = float(_radii_from_response[bin_id])
-        elif bin_id.zfill(2) in _radii_from_response:
-            psf_radii_rad[bin_id] = float(_radii_from_response[bin_id.zfill(2)])
-        else:
-            raise ValueError(
-                f"PSF radius not found in response file for bin '{bin_id}'. "
-                f"Available keys: {list(_radii_from_response)[:10]}"
-            )
+        _radii_from_response = get_psf_containment_radii_single_dec_bin(
+            args.response, source_declination=src_dec
+        )
+        # Response files with numeric bin IDs zero-pad to two digits (e.g. "09");
+        # CLI bin IDs may not be padded. Try both forms so the lookup is robust.
+        for bin_id in bin_id_list:
+            key = bin_id if bin_id in _radii_from_response else bin_id.zfill(2)
+            if key not in _radii_from_response:
+                raise ValueError(
+                    f"PSF radius not found in response file for bin '{bin_id}'. "
+                    f"Available keys: {list(_radii_from_response)[:10]}"
+                )
+            psf_radii_rad[bin_id] = float(_radii_from_response[key])
+    else:
+        logger.info("Computing per-pixel PSF radii from response file (all-sky mode)")
+        _radii_from_response, lower_edges = get_psf_containment_radii(args.response)
+        all_dec_bins = get_all_dec_bins(int(short_meta["nside"]), lower_edges)
+        for bin_id in bin_id_list:
+            key = bin_id if bin_id in _radii_from_response else bin_id.zfill(2)
+            if key not in _radii_from_response:
+                raise ValueError(
+                    f"PSF radius not found in response file for bin '{bin_id}'. "
+                    f"Available keys: {list(_radii_from_response)[:10]}"
+                )
+            psf_radii_rad[bin_id] = _radii_from_response[key][all_dec_bins]
 
     header_meta = {
         "STARTMJD": float(short_meta["startmjd"]),

@@ -14,7 +14,11 @@ from ..maptrees import (
     load_maptree_data,
     load_maptree_metadata,
 )
-from ..response import get_all_dec_bins, get_psf_containment_radii
+from ..response import (
+    get_all_dec_bins,
+    get_psf_containment_radii,
+    get_psf_containment_radii_single_dec_bin,
+)
 from ..typing import MaptreeContainer, MaptreeMetadataContainer, ndarrf64
 from .top_hat_smoothing import smooth_map
 
@@ -122,12 +126,6 @@ def save_smoothed_map(
     if str(maptree_infile).lower().endswith(("hd5", "hdf5")):
         maptree_metadata = load_maphd5_metadata(maptree_infile)
 
-    radii_per_dec, lower_edges = get_psf_containment_radii(
-        response_infile,
-        source_declination=source_declination,
-        nside=maptree_metadata["nside"],
-    )
-
     with h5py.File(outfile_path, "w", libver="latest") as iohd5:
         outmaptree = iohd5.create_group("maptree")
         obs_group = outmaptree.create_group("data")
@@ -137,6 +135,14 @@ def save_smoothed_map(
         outmaptree.attrs["startmjd"] = maptree_metadata["startmjd"]
         outmaptree.attrs["stopmjd"] = maptree_metadata["stopmjd"]
         outmaptree.attrs["ntransits"] = maptree_metadata["ntransits"]
+
+        if source_declination is None:
+            radii_per_dec, lower_edges = get_psf_containment_radii(response_infile)
+            all_dec_bins = get_all_dec_bins(maptree_metadata["nside"], lower_edges)
+        else:
+            radii_per_dec = get_psf_containment_radii_single_dec_bin(
+                response_infile, source_declination=source_declination
+            )
 
         for bin_id in tqdm(
             maptree_metadata["analysis_bins"],
@@ -151,17 +157,13 @@ def save_smoothed_map(
 
             # NOTE: compute psf map on the fly (avoids high memory usage)
             if source_declination is None:
-                all_dec_bins = get_all_dec_bins(
-                    hp.npix2nside(data_map.size),
-                    lower_edges,  # ty:ignore[invalid-argument-type]
-                )
                 psf_radius_map = radii_per_dec[bin_id][all_dec_bins]  # ty:ignore[not-subscriptable]
             else:
                 psf_radius_map = radii_per_dec[bin_id]
 
             smoothed_data = smooth_map(
                 data_map,
-                roi_radius=psf_radius_map,  # ty:ignore[invalid-argument-type]
+                roi_radius=psf_radius_map,
                 dec_min=np.deg2rad(declination_range_min),
                 dec_max=np.deg2rad(declination_range_max),
             )

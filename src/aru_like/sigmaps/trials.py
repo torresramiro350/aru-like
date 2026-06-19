@@ -286,7 +286,7 @@ def run_aru_trials(
     exp_counts_maptree: collections.OrderedDict[str, ndarrf64],
     bin_id_list: list[str],
     n_trials: int,
-    psf_radii_rad: dict[str, float],
+    psf_radii_rad: dict[str, float] | dict[str, ndarrf64],
     dec_min_deg: float,
     dec_max_deg: float,
     seed: int,
