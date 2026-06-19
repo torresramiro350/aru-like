@@ -101,7 +101,9 @@ def main() -> None:
         dest="source_declination",
         type=float,
         default=None,
-        help="Declination of the source",
+        help="Optimal declination band value. "
+        "Smoothing assumes a single the declination band to estimate the "
+        "PSFs per bin according to the provided declination coordinate.",
     )
 
     # Use energy maps
