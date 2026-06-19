@@ -116,7 +116,7 @@ def smooth_maptree(
 
 
 def sample_null_data(
-    exp_counts_maptree: collections.OrderedDict[str, ndarrf64], rng: np.random.Generator
+    exp_counts_maptree: collections.OrderedDict[str, ndarrf64],
 ) -> collections.OrderedDict[str, ndarrf64]:
     """Draw a per-bin smoothed data map under the null hypothesis.
 
@@ -129,7 +129,7 @@ def sample_null_data(
         sampled = np.full_like(exp, fill_value=hp.UNSEEN)
         in_fov = exp != hp.UNSEEN
         lam = np.clip(exp[in_fov], 0.0, None)
-        sampled[in_fov] = rng.poisson(lam).astype(np.float64)
+        sampled[in_fov] = np.random.poisson(lam)
         data_maptree[bin_id] = sampled
     return data_maptree
 
@@ -160,7 +160,6 @@ def run_aru_trials(
     psf_radii_rad: dict[str, float] | dict[str, ndarrf64],
     dec_min_deg: float,
     dec_max_deg: float,
-    seed: int,
     ndof_eff: int | None = None,
     header_meta: dict | None = None,
 ) -> Table:
@@ -179,7 +178,6 @@ def run_aru_trials(
     :param psf_radii_rad: per-bin PSF containment radius [radians].
     :param dec_min_deg: southern FOV boundary [degrees].
     :param dec_max_deg: northern FOV boundary [degrees].
-    :param seed: RNG seed.
     :param ndof_eff: effective degrees of freedom for the significance map;
         defaults to ``len(bin_id_list)``.
     :param header_meta: extra key-value pairs written to the output table meta.
@@ -187,8 +185,6 @@ def run_aru_trials(
     """
     if n_trials <= 0:
         raise ValueError("n_trials must be > 0")
-
-    rng = np.random.default_rng(seed)
 
     # Smooth expected counts once — fixed TS reference for all trials.
     exp_counts_smooth = smooth_maptree(
@@ -198,7 +194,7 @@ def run_aru_trials(
     max_sigmas = np.zeros(n_trials, dtype=np.float64)
 
     for trial in tqdm(range(n_trials), desc="ARU trials"):
-        null_raw = sample_null_data(exp_counts_maptree, rng)
+        null_raw = sample_null_data(exp_counts_maptree)
         data_smooth = smooth_maptree(null_raw, psf_radii_rad, dec_min_deg, dec_max_deg)
         _, sig_map = ts_and_sig_from_data(
             data_smooth, exp_counts_smooth, bin_id_list, ndof_eff

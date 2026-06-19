@@ -97,9 +97,6 @@ def main() -> None:
         "PSFs per bin according to the provided declination coordinate.",
     )
     parser.add_argument(
-        "--seed", type=int, default=42, help="Seed for random number generator"
-    )
-    parser.add_argument(
         "--outdir", type=Path, default=Path.cwd(), help="Output path to trial maps"
     )
 
@@ -167,7 +164,7 @@ def main() -> None:
 
     name = args.input_smoothed_map_short_term.stem.replace("_smoothed", "")
 
-    logger.info(f"Running {args.n_trials} ARU trials (seed={args.seed})")
+    logger.info(f"Running {args.n_trials} ARU trials")
     per_trial = run_aru_trials(
         exp_counts_maptree=exp_counts_maptree,
         bin_id_list=bin_id_list,
@@ -175,7 +172,6 @@ def main() -> None:
         psf_radii_rad=psf_radii_rad,
         dec_min_deg=args.dec_min,
         dec_max_deg=args.dec_max,
-        seed=args.seed,
         header_meta=header_meta,
     )
 
