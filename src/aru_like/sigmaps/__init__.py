@@ -8,10 +8,7 @@ from .far_figures import (
 )
 from .trials import (
     build_exp_counts_maptree,
-    inject_source,
     run_aru_trials,
-    run_far_trials,
-    run_injection_trials,
     sample_null_data,
     smooth_maptree,
     ts_and_sig_from_data,
@@ -30,6 +27,9 @@ from .ts_and_sig_maps import (
 
 __all__ = [
     "display_sig_dist",
+    "build_exp_counts_maptree",
+    "smooth_maptree",
+    "sample_null_data",
     "display_sig_map",
     "display_ts_dist",
     "display_ts_map",
@@ -37,5 +37,7 @@ __all__ = [
     "get_significance_map",
     "get_ts_map",
     "get_ts_map_fava",
+    "run_aru_trials",
+    "ts_and_sig_from_data",
     "save_skymap",
 ]
