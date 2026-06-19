@@ -55,14 +55,15 @@ def build_exp_counts_maptree(
         collections.OrderedDict()
     )
 
+    ltdata = (
+        long_term_maptree
+        if long_term_maptree is not None
+        else long_term_maptree_smoothed
+    )
+
     for bin_id in low_bins:
-        ltdata = (
-            long_term_maptree[bin_id]["data"]
-            if long_term_maptree is not None
-            else long_term_maptree_smoothed[bin_id]["data"]
-        )
         exp_counts_maptree[bin_id] = get_exp_counts_map(
-            ltdata=ltdata,
+            ltdata=ltdata[bin_id]["data"],
             ltbkg=long_term_maptree_smoothed[bin_id]["bkg"],
             stbkg=short_term_maptree_smoothed[bin_id]["bkg"],
         )
@@ -71,17 +72,12 @@ def build_exp_counts_maptree(
     combined_high = np.zeros_like(template, dtype=float)
     valid = template != hp.UNSEEN
     for bin_id in high_bins:
-        ltdata = (
-            long_term_maptree[bin_id]["data"]
-            if long_term_maptree is not None
-            else long_term_maptree_smoothed[bin_id]["data"]
-        )
         exp = get_exp_counts_map(
-            ltdata=ltdata,
+            ltdata=ltdata[bin_id]["data"],
             ltbkg=long_term_maptree_smoothed[bin_id]["bkg"],
             stbkg=short_term_maptree_smoothed[bin_id]["bkg"],
         )
-        in_fov = exp != hp.UNSEEN
+        in_fov = (exp != hp.UNSEEN) & np.isfinite(exp)
         combined_high[in_fov] += exp[in_fov]
     combined_high[~valid] = hp.UNSEEN
     exp_counts_maptree[high_bins[0]] = combined_high

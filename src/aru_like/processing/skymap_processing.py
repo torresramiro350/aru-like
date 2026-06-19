@@ -60,8 +60,8 @@ def get_exp_counts_map(ltdata: ndarrf64, ltbkg: ndarrf64, stbkg: ndarrf64) -> nd
     where the background ratio acts as a time-normalisation factor that projects the
     long-term observed counts into the short-term observation window.
 
-    Pixels where either ``stbkg`` or ``ltbkg`` is ``hp.UNSEEN`` are set to
-    ``hp.UNSEEN`` in the output map.
+    Pixels where any input is ``hp.UNSEEN``, or where ``ltbkg`` is zero
+    set to ``hp.UNSEEN`` in the output map.
 
     :param ltdata: long-term observed counts skymap
     :param ltbkg: long-term background counts skymap
@@ -70,7 +70,12 @@ def get_exp_counts_map(ltdata: ndarrf64, ltbkg: ndarrf64, stbkg: ndarrf64) -> nd
         for masked or out-of-FOV pixels
     """
 
-    mask = (stbkg == hp.UNSEEN) | (ltbkg == hp.UNSEEN)
+    mask = (
+        (ltdata == hp.UNSEEN)
+        | (stbkg == hp.UNSEEN)
+        | (ltbkg == hp.UNSEEN)
+        | (ltbkg == 0)
+    )
 
     expcount = np.full_like(ltbkg, fill_value=hp.UNSEEN)
     expcount[~mask] = (ltdata[~mask] * stbkg[~mask]) / ltbkg[~mask]
