@@ -97,7 +97,7 @@ def build_exp_counts_maptree(
 
 def smooth_maptree(
     maptree: collections.OrderedDict[str, ndarrf64],
-    psf_radii_rad: dict[str, float],
+    psf_radii_rad: dict[str, float] | dict[str, ndarrf64],
     dec_min_deg: float,
     dec_max_deg: float,
 ) -> collections.OrderedDict[str, ndarrf64]:
