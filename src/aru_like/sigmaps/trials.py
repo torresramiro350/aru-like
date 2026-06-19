@@ -203,7 +203,6 @@ def run_aru_trials(
     )
     table["max_sigma"].unit = "sigma"
     table.meta["NTRIALS"] = int(n_trials)
-    table.meta["SEED"] = int(seed)
     table.meta["DECMIN"] = float(dec_min_deg)
     table.meta["DECMAX"] = float(dec_max_deg)
     if header_meta:
