@@ -27,7 +27,11 @@ from aru_like.response import (
     get_psf_containment_radii,
     get_psf_containment_radii_single_dec_bin,
 )
-from aru_like.sigmaps import build_exp_counts_maptree, run_aru_trials
+from aru_like.sigmaps import (
+    build_exp_counts_maptree,
+    display_trial_distribution,
+    run_aru_trials,
+)
 from aru_like.smoothing import read_smoothed_map
 from aru_like.typing import MaptreeContainer
 from aru_like.typing.types_catalog import ndarrf64
@@ -193,5 +197,8 @@ def main() -> None:
         f"median={np.median(max_sigmas):.3f}, "
         f"p99={np.percentile(max_sigmas, 99):.3f}"
     )
+
+    fig = display_trial_distribution(per_trial["max_sigma"])
+    fig.savefig(args.outdir / "aru_trials_distribution.png", dpi=300)
 
     logger.info("Done")

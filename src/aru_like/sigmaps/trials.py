@@ -11,8 +11,11 @@ trial this module:
 import collections
 
 import healpy as hp
+import matplotlib.pyplot as plt
 import numpy as np
 from astropy.table import Table
+from matplotlib.figure import Figure
+from scipy import stats
 from tqdm import tqdm
 
 from ..logging import get_logger
@@ -210,3 +213,28 @@ def run_aru_trials(
             table.meta.setdefault(k, v)
 
     return table
+
+
+def display_trial_distribution(max_sig_arr: ndarrf64) -> Figure:
+
+    fig, ax = plt.subplots(figsize=(7, 5))
+    hist, edges = np.histogram(max_sig_arr, density=True)
+
+    # survival probability
+    ecdf = stats.ecdf(max_sig_arr)
+    sf = ecdf.sf
+
+    # logger.info(
+    #     f"Survival Probability for significance above {sigma_threshold} "
+    #     f"sigma is {sf.evaluate(sigma_threshold)}"
+    # )
+
+    sf.plot(color="black", label="Empirical SF")
+    ax.stairs(hist, edges, fill=True, color="#56B4E9", label="Bkg Fluctuations")
+    ax.stairs(hist, edges, color="#009E73", linewidth=2.0, linestyle="-")
+    ax.set_title(f"Trials number: {max_sig_arr.size}")
+
+    ax.set_xlabel(r"Max. $\sigma_{\rm ARU}$")
+    ax.legend()
+
+    return fig
