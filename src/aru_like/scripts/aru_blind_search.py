@@ -19,13 +19,13 @@ from pathlib import Path
 import astropy.units as u
 
 from aru_like.logging import get_logger
+from aru_like.sigmaps import blind_search
 
 logger = get_logger(__name__)
 
 
 def _run_segmentation(args: argparse.Namespace) -> int:
     """Run the photutils segmentation blind search and print/write the result."""
-    from aru_like.sigmaps.blind_search import blind_search
 
     t0 = time.perf_counter()
     try:
