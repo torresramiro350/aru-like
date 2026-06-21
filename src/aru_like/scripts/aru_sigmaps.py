@@ -1,3 +1,14 @@
+"""arusigmap - Estimate ARU TS and significance maps
+
+Worflow
+-------
+1. Read the short-term smoothed maptree, long-term smoothed maptree
+2. Estimate the expected counts as
+    ``lt_smoothed_data*(st_bkg_smooth / lt_bkg_smooth)``.
+3. Compute the ARU TS and significance maps
+4. Save TS/significance maps with corresponding distributions for all sky
+"""
+
 import argparse
 import collections
 from pathlib import Path
