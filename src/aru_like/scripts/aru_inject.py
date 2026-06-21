@@ -1,32 +1,63 @@
-"""aruinject — source injection study for FDR / detection efficiency.
+"""aruinject — ARU sensitivity study via Poisson realizations.
 
-For each trial, draw one null realization, then for every flux on the grid
-inject a point-source-like excess at a uniformly random in-FOV position,
-rerun TS + significance + blind_search, and tag candidates as TP / FP based
-on their separation from the injection.
+Workflow
+--------
+1. Read the short-term smoothed maptree, long-term smoothed maptree, and the
+   original (unsmoothed) long-term maptree.
+2. Estimate the expected counts as
+   ``lt_original_data * (st_bkg_smooth / lt_bkg_smooth)``.
+3. For each trial, draw a Poisson realization of those unsmoothed expected
+   counts, smooth the realization through the C++ top-hat kernel, and
+   compute the ARU TS and significance maps.
+4. Record the per-trial maximum significance for downstream sensitivity
+   analysis.
 """
 
 import argparse
+import collections
 from pathlib import Path
 
 import numpy as np
 
+from aru_like import get_num_threads, set_num_threads
 from aru_like.logging import get_logger
+from aru_like.maptrees import load_maphd5_data, load_maptree_data
+from aru_like.response import (
+    get_all_dec_bins,
+    get_psf_containment_radii,
+    get_psf_containment_radii_single_dec_bin,
+)
 from aru_like.sigmaps import (
     build_exp_counts_maptree,
-    plot_efficiency_vs_flux,
-    plot_position_recovery,
-    run_injection_trials,
+    display_trial_distribution,
+    run_aru_trials,
 )
 from aru_like.smoothing import read_smoothed_map
+from aru_like.typing import MaptreeContainer
+from aru_like.typing.types_catalog import ndarrf64
 
 logger = get_logger(__name__)
 
 
+def _load_maptree(path: Path, bin_ids: list[str]) -> MaptreeContainer:
+    """Load selected bins from a ROOT or HDF5 maptree into a MaptreeContainer."""
+    container: MaptreeContainer = collections.OrderedDict()
+    is_root = path.name.lower().endswith(".root")
+    for bin_id in bin_ids:
+        if is_root:
+            data_map, bkg_map = load_maptree_data(path, bin_id)
+        else:
+            data_map, bkg_map = load_maphd5_data(path, bin_id)
+        container[bin_id] = collections.OrderedDict({"data": data_map, "bkg": bkg_map})
+    return container
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Injection / FDR study of the aru-like blind search."
+        description="ARU sensitivity study: Poisson draw → smooth → TS + significance.",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
+    # TODO: add energy-maps convention
     parser.add_argument(
         "input_smoothed_map_short_term",
         type=Path,
@@ -38,6 +69,17 @@ def main() -> None:
         help="Smoothed long-term maptree (HDF5).",
     )
     parser.add_argument(
+        "input_map_long_term",
+        type=Path,
+        help="Original (unsmoothed) long-term maptree (ROOT or HDF5).",
+    )
+    parser.add_argument(
+        "--response",
+        type=Path,
+        required=True,
+        help="Detector response file (ROOT) used to derive per-bin PSF smoothing radii.",
+    )
+    parser.add_argument(
         "--low-bins", dest="low_bins", type=str, nargs="+", required=True
     )
     parser.add_argument(
@@ -45,78 +87,85 @@ def main() -> None:
     )
     parser.add_argument("--n-trials", type=int, default=500)
     parser.add_argument(
-        "--flux-grid",
-        type=float,
-        nargs="+",
-        required=True,
-        help=(
-            "Injected amplitude per smoothed pixel (counts/pixel) inside the "
-            "PSF disc. Each value gets one injection per trial."
-        ),
-    )
-    parser.add_argument(
-        "--psf-radius-deg",
-        type=float,
-        default=0.5,
-        help="Radius of the top-hat disc used to mock the PSF-smoothed source.",
-    )
-    parser.add_argument(
-        "--match-radius-deg",
-        type=float,
-        default=0.5,
-        help="A candidate within this radius of the injection counts as a TP.",
-    )
-    parser.add_argument(
         "--dec-min", type=float, required=True, help="FOV lower declination [deg]."
     )
     parser.add_argument(
         "--dec-max", type=float, required=True, help="FOV upper declination [deg]."
     )
     parser.add_argument(
-        "--detection-threshold",
+        "--dec",
+        dest="source_declination",
         type=float,
-        default=5.0,
-        help="Significance threshold for the blind_search candidate list.",
+        default=None,
+        help="Optimal declination band value. "
+        "Smoothing assumes a single the declination band to estimate the "
+        "PSFs per bin according to the provided declination coordinate.",
+    )
+
+    parser.add_argument(
+        "--nworkers", type=int, default=1, help="Number of OpenMP threads for smoothing"
     )
     parser.add_argument(
-        "--min-separation-deg",
-        type=float,
-        default=1.0,
-        help="Minimum angular separation between candidates after dedup.",
+        "--outdir", type=Path, default=Path.cwd(), help="Output path to trial maps"
     )
-    parser.add_argument(
-        "--bin-weight",
-        nargs=2,
-        action="append",
-        metavar=("BIN_ID", "WEIGHT"),
-        help=(
-            "Per-bin injection weight, e.g. `--bin-weight 5 1.0 --bin-weight 6 0.5`. "
-            "Bins not listed get weight 1.0."
-        ),
-    )
-    parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--outdir", type=Path, default=Path.cwd())
-    parser.add_argument("--figs", action="store_true")
 
     args = parser.parse_args()
     args.outdir.mkdir(parents=True, exist_ok=True)
+
+    set_num_threads(args.nworkers)
+    logger.info(f"Will run smoothing with {get_num_threads()} parallel workers")
 
     logger.info("Reading short-term smoothed maptree")
     short_meta, short_maptree = read_smoothed_map(args.input_smoothed_map_short_term)
     logger.info("Reading long-term smoothed maptree")
     _, long_maptree = read_smoothed_map(args.input_smoothed_map_long_term)
 
-    logger.info("Building expected-counts maptree")
+    all_bins = list(args.low_bins) + list(args.high_bins)
+    logger.info("Reading long-term original maptree")
+    lt_original = _load_maptree(args.input_map_long_term, all_bins)
+
+    logger.info("Building expected-counts maptree from original long-term data")
     exp_counts_maptree, bin_id_list = build_exp_counts_maptree(
-        short_maptree, long_maptree, args.low_bins, args.high_bins
+        short_maptree,
+        long_maptree,
+        args.low_bins,
+        args.high_bins,
+        long_term_maptree=lt_original,
     )
 
-    bin_weights: dict[str, float] | None = None
-    if args.bin_weight:
-        bin_weights = {b: 1.0 for b in bin_id_list}
-        for bin_id, w in args.bin_weight:
-            bin_weights[bin_id] = float(w)
-        logger.info(f"Per-bin injection weights: {bin_weights}")
+    src_dec = args.source_declination
+    # Note: if the PSF is proven to not variate across the FOV, then a single declination band
+    # is selected.
+    psf_radii_rad: dict[str, float] | dict[str, ndarrf64] = {}
+    if src_dec is not None:
+        logger.info(
+            f"Computing per-bin PSF radii from response file (mid-dec={src_dec:.1f} deg)"
+        )
+        _radii_from_response = get_psf_containment_radii_single_dec_bin(
+            args.response, source_declination=src_dec
+        )
+        # Response files with numeric bin IDs zero-pad to two digits (e.g. "09");
+        # CLI bin IDs may not be padded. Try both forms so the lookup is robust.
+        for bin_id in bin_id_list:
+            key = bin_id if bin_id in _radii_from_response else bin_id.zfill(2)
+            if key not in _radii_from_response:
+                raise ValueError(
+                    f"PSF radius not found in response file for bin '{bin_id}'. "
+                    f"Available keys: {list(_radii_from_response)[:10]}"
+                )
+            psf_radii_rad[bin_id] = float(_radii_from_response[key])
+    else:
+        logger.info("Computing per-pixel PSF radii from response file (all-sky mode)")
+        _radii_from_response, lower_edges = get_psf_containment_radii(args.response)
+        all_dec_bins = get_all_dec_bins(int(short_meta["nside"]), lower_edges)
+        for bin_id in bin_id_list:
+            key = bin_id if bin_id in _radii_from_response else bin_id.zfill(2)
+            if key not in _radii_from_response:
+                raise ValueError(
+                    f"PSF radius not found in response file for bin '{bin_id}'. "
+                    f"Available keys: {list(_radii_from_response)[:10]}"
+                )
+            psf_radii_rad[bin_id] = _radii_from_response[key][all_dec_bins]
 
     header_meta = {
         "STARTMJD": float(short_meta["startmjd"]),
@@ -127,49 +176,29 @@ def main() -> None:
 
     name = args.input_smoothed_map_short_term.stem.replace("_smoothed", "")
 
-    logger.info(
-        f"Running {args.n_trials} injection trials across {len(args.flux_grid)} fluxes"
-    )
-    table = run_injection_trials(
+    logger.info(f"Running {args.n_trials} ARU trials")
+    per_trial = run_aru_trials(
         exp_counts_maptree=exp_counts_maptree,
         bin_id_list=bin_id_list,
         n_trials=args.n_trials,
-        flux_grid=list(args.flux_grid),
-        psf_radius_deg=args.psf_radius_deg,
-        match_radius_deg=args.match_radius_deg,
+        psf_radii_rad=psf_radii_rad,
         dec_min_deg=args.dec_min,
         dec_max_deg=args.dec_max,
-        detection_threshold=args.detection_threshold,
-        min_separation_deg=args.min_separation_deg,
-        seed=args.seed,
-        bin_weights=bin_weights,
         header_meta=header_meta,
     )
 
-    out_path = args.outdir / f"injection_results_{name}.fits"
-    table.write(out_path, format="fits", overwrite=True)
+    out_path = args.outdir / f"aru_trials_{name}.fits"
+    per_trial.write(out_path, format="fits", overwrite=True)
     logger.info(f"Saved {out_path}")
 
-    fluxes_arr = np.asarray(table["flux"], dtype=np.float64)
-    detected_arr = np.asarray(table["detected"], dtype=bool)
-    sep_arr = np.asarray(table["sep_deg"], dtype=np.float64)
-    n_false_arr = np.asarray(table["n_false_alarms"], dtype=np.int64)
+    max_sigmas = np.asarray(per_trial["max_sigma"], dtype=np.float64)
+    logger.info(
+        f"max_sigma: mean={max_sigmas.mean():.3f}, "
+        f"median={np.median(max_sigmas):.3f}, "
+        f"p99={np.percentile(max_sigmas, 99):.3f}"
+    )
 
-    logger.info("Per-flux summary:")
-    for f in sorted(set(args.flux_grid)):
-        mask = fluxes_arr == f
-        n = int(mask.sum())
-        n_det = int(detected_arr[mask].sum())
-        eff = n_det / n if n else 0.0
-        false_total = int(n_false_arr[mask].sum())
-        fdr = false_total / max(n_det + false_total, 1)
-        logger.info(
-            f"  flux={f:g}: eff={eff:.3f} ({n_det}/{n}), "
-            f"false_alarms={false_total}, FDR={fdr:.3f}"
-        )
-
-    if args.figs:
-        plot_efficiency_vs_flux(fluxes_arr, detected_arr, args.outdir, name)
-        plot_position_recovery(fluxes_arr, sep_arr, args.outdir, name)
+    fig = display_trial_distribution(per_trial["max_sigma"])
+    fig.savefig(args.outdir / "aru_trials_distribution.png", dpi=300)
 
     logger.info("Done")
