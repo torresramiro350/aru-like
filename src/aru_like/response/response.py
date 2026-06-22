@@ -10,11 +10,18 @@ from ..typing import PsfContainmentContainer, ndarrf64, ndarri64
 
 
 def get_all_dec_bins(nside: int, lower_edges: ndarrf64) -> ndarri64:
-    """Get the declination bin for a given pixel declination
+    """Map every HEALPix pixel to its corresponding declination bin index.
 
-    :param lower_edges: lower edges of the declination bins
-    :param declination: declination(s) of the pixel
-    :return: skymap with PSF containment radius at each pixel
+    Converts each pixel centre to a declination in degrees and uses a binary search
+    against ``lower_edges`` to find the bin it falls into.  The result can be used
+    directly as an index into per-declination arrays (e.g. the PSF containment radii
+    returned by :func:`get_psf_containment_radii`) to build a per-pixel radius map.
+
+    :param nside: HEALPix NSIDE parameter of the target skymap
+    :param lower_edges: sorted array of lower declination edges for the response
+        declination bins [degrees], as stored in ``DecBins/lowerEdge``
+    :return: integer array of length ``hp.nside2npix(nside)`` where each element is
+        the index into ``lower_edges`` of the declination bin that contains that pixel
     """
     npix = hp.nside2npix(nside)
     theta, _ = hp.pix2ang(nside, np.arange(npix))
@@ -29,17 +36,18 @@ def get_all_dec_bins(nside: int, lower_edges: ndarrf64) -> ndarri64:
 def _compute_quantile_from_hist(
     psf_hist: bh.Histogram, containment_radii_level: float = 0.68
 ) -> float:
-    """Compute the PSF containment for the desired containment level using the empirical
-    distribution function of the PSF histogram. The quantile is computed using the values
-    of the ecdf as input to an interpolating function, which is used to improve the
-    accuracy of the quantile result (this method simulates ROOT's TProfile::GetQuantile
-    method)
+    """Compute the PSF containment radius at a given probability level from a histogram.
 
-    :param psf_data: PSF histogram data from response file
-    :param containment_radii_level: containment fraction of PSF desired
-    :param single_source_declination: if True, will return a single dec bin
-    :return: PSF containment radius for each bin for all declination bins or a single
-    dec bin, if specified
+    Normalises the histogram to a PDF, builds the empirical CDF, and linearly
+    interpolates to find the bin-centre value at ``containment_radii_level``.  This
+    reproduces ROOT's ``TH1::GetQuantiles`` behaviour using numpy interpolation.
+
+    :param psf_hist: 1-D boost-histogram of angular separations for a single
+        (analysis bin, declination bin) pair; raises ``TypeError`` if not a
+        ``bh.Histogram``
+    :param containment_radii_level: desired containment fraction in ``(0, 1]``,
+        e.g. ``0.68`` for 68%
+    :return: PSF containment radius in degrees at the requested containment level
     """
 
     if not isinstance(psf_hist, bh.Histogram):
@@ -53,21 +61,28 @@ def _compute_quantile_from_hist(
 
 
 def get_psf_containment_radii(
-    response_file: Path,
-    nside: int = 1024,
-    containment_radii_level: float = 0.68,
-    source_declination: float | None = None,
-) -> PsfContainmentContainer | tuple[PsfContainmentContainer, ndarrf64]:
-    """Load the information from the experiment's response function and find
-    the corresponding containment for all pixels within the field of view of the
-    experiment.
+    response_file: Path, containment_radii_level: float = 0.68
+) -> tuple[PsfContainmentContainer, ndarrf64]:
+    """Read PSF containment radii for all declination bins from the detector response file.
 
-    :param response_file: Path to the response file in ROOT format
-    :param nside: HEALPix nside of maps
-    :param containment_radii_level: containment for a given confidence level, defaults to 0.68
-    :param source_declination: if provided, the same containment level is assumed for
-    all sky for a given analysis bin id
-    :return: PSF containment radii of a given confidence level for all pixels in the sky.
+    Iterates over every fhit analysis bin and every declination bin in the response
+    file, calling :func:`_compute_quantile_from_hist` on each PSF histogram to obtain
+    the containment radius at ``containment_radii_level``.
+
+    Bin names are normalised automatically: if the response file stores bins under
+    ``AnalysisBins/id`` (numeric IDs), names are zero-padded to two digits; otherwise
+    the raw string names from ``AnalysisBins/name`` are used.
+
+    Use this function for all-sky analyses where a per-pixel radius map is needed.
+    For pointed analyses with a known source declination, use
+    :func:`get_psf_containment_radii_single_dec_bin` instead.
+
+    :param response_file: path to the detector response file in ROOT format
+    :param containment_radii_level: PSF containment fraction in ``(0, 1]``,
+        e.g. ``0.68`` for 68% containment radius
+    :return: ``(PsfContainmentContainer, lower_edges)`` — ordered dict keyed by bin id
+        where each value is a 1-D array of radii in radians (one per declination bin),
+        plus the ``lower_edges`` array needed by :func:`get_all_dec_bins`
     """
 
     _is_numeric_name: bool = False
@@ -87,27 +102,6 @@ def get_psf_containment_radii(
 
         # read the PSF for different declination bins
         response_data: PsfContainmentContainer = collections.OrderedDict()
-        if source_declination is not None:
-            dec_bin = np.searchsorted(lower_edges, source_declination, side="right") - 1
-            for bin_id in analysis_bins:
-                bin_name = str(bin_id).zfill(2) if _is_numeric_name else bin_id
-                dec_bin_name = str(dec_bin).zfill(2)
-
-                psf_hist: bh.Histogram = f[
-                    f"dec_{dec_bin_name}/nh_{bin_name}/PSF_dec{dec_bin}_nh{bin_id}"
-                ].to_boost()
-
-                # NOTE: generate an array assuming for each analysis bin the same
-                # psf containment radius
-                response_data[bin_id] = np.deg2rad(
-                    _compute_quantile_from_hist(
-                        psf_hist, containment_radii_level=containment_radii_level
-                    )
-                )
-
-            return response_data
-
-        response_data: PsfContainmentContainer = collections.OrderedDict()
         for bin_id in analysis_bins:
             response_data[bin_id] = np.zeros(lower_edges.size)
             for dec_bin, _ in enumerate(lower_edges):
@@ -125,3 +119,66 @@ def get_psf_containment_radii(
                 )
 
         return response_data, lower_edges
+
+
+def get_psf_containment_radii_single_dec_bin(
+    response_file: Path,
+    source_declination: float,
+    containment_radii_level: float = 0.68,
+) -> PsfContainmentContainer:
+    """Read PSF containment radii at a single declination from the detector response file.
+
+    Evaluates the PSF containment radius for every fhit analysis bin at the declination
+    bin that contains ``source_declination``.  Use for pointed analyses where a single
+    radius per analysis bin applies to all pixels.
+
+    Bin names are normalised automatically: if the response file stores bins under
+    ``AnalysisBins/id`` (numeric IDs), names are zero-padded to two digits; otherwise
+    the raw string names from ``AnalysisBins/name`` are used.
+
+    For all-sky analyses that need a radius at every declination bin, use
+    :func:`get_psf_containment_radii` instead.
+
+    :param response_file: path to the detector response file in ROOT format
+    :param source_declination: declination [degrees] used to select the response
+        declination bin
+    :param containment_radii_level: PSF containment fraction in ``(0, 1]``,
+        e.g. ``0.68`` for 68% containment radius
+    :return: ``PsfContainmentContainer`` — ordered dict keyed by bin id where each
+        value is a scalar containment radius in radians
+    """
+    _is_numeric_name: bool = False
+    with up.open(response_file, handler=up.MemmapSource) as f:
+        if f.get("AnalysisBins/id", None) is not None:
+            analysis_bins: list[str] = (
+                f["AnalysisBins/id"].array(library="np").astype(str).tolist()
+            )
+            _is_numeric_name = True
+        else:
+            analysis_bins = (
+                f["AnalysisBins/name"].array(library="np").astype(str).tolist()
+            )
+
+        lower_edges: ndarrf64 = f["DecBins/lowerEdge"].array(library="np")
+        # upper_edges: ndarrf64 = f["DecBins/upperEdge"].array(library="np")
+
+        # read the PSF for different declination bins
+        response_data: PsfContainmentContainer = collections.OrderedDict()
+        dec_bin = np.searchsorted(lower_edges, source_declination, side="right") - 1
+        for bin_id in analysis_bins:
+            bin_name = str(bin_id).zfill(2) if _is_numeric_name else bin_id
+            dec_bin_name = str(dec_bin).zfill(2)
+
+            psf_hist: bh.Histogram = f[
+                f"dec_{dec_bin_name}/nh_{bin_name}/PSF_dec{dec_bin}_nh{bin_id}"
+            ].to_boost()
+
+            # NOTE: generate an array assuming for each analysis bin the same
+            # psf containment radius
+            response_data[bin_id] = np.deg2rad(
+                _compute_quantile_from_hist(
+                    psf_hist, containment_radii_level=containment_radii_level
+                )
+            )
+
+    return response_data
