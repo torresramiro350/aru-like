@@ -128,12 +128,12 @@ def save_smoothed_map(
 
     with h5py.File(outfile_path, "w", libver="latest") as iohd5:
         outmaptree = iohd5.create_group("maptree")
-        obs_group = outmaptree.create_group("data")
-        bkg_group = outmaptree.create_group("bkg")
+        obs_group  = outmaptree.create_group("data")
+        bkg_group  = outmaptree.create_group("bkg")
 
-        outmaptree.attrs["nside"] = maptree_metadata["nside"]
-        outmaptree.attrs["startmjd"] = maptree_metadata["startmjd"]
-        outmaptree.attrs["stopmjd"] = maptree_metadata["stopmjd"]
+        outmaptree.attrs["nside"]     = maptree_metadata["nside"]
+        outmaptree.attrs["startmjd"]  = maptree_metadata["startmjd"]
+        outmaptree.attrs["stopmjd"]   = maptree_metadata["stopmjd"]
         outmaptree.attrs["ntransits"] = maptree_metadata["ntransits"]
 
         if source_declination is None:
