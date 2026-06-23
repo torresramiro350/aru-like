@@ -29,9 +29,9 @@ def load_energy_map(file_path: Path) -> tuple[dict, ndarrf64]:
     hpx_energy_map = hp.read_map(file_path)
 
     with fits.open(file_path) as ihdu:
-        map_metadata["start_mjd"] = ihdu[1].header["STARTMJD"]
-        map_metadata["stop_mjd"] = ihdu[1].header["STOPMJD"]
-        map_metadata["nside"] = hp.npix2nside(hpx_energy_map)
+        map_metadata["startmjd"] = ihdu[1].header["STARTMJD"]
+        map_metadata["stopmjd"] = ihdu[1].header["STOPMJD"]
+        map_metadata["nside"] = hp.npix2nside(hpx_energy_map.size)
         map_metadata["ntransits"] = ihdu[1].header["NTRANSITS"]
         map_metadata["energy_min"] = ihdu[1].header["ENERGY_MIN"]
         map_metadata["energy_max"] = ihdu[1].header["ENERGY_MAX"]
