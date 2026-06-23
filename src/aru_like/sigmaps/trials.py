@@ -285,6 +285,7 @@ def run_aru_trials(
                 low_fhit_bins,
                 high_fhit_bins,
                 ndof_eff,
+                disable_progress,
             )
             valid = sig_map[(sig_map != hp.UNSEEN) & np.isfinite(sig_map)]
             max_sigmas[trial] = float(valid.max()) if valid.size else 0.0
