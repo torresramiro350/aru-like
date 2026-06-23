@@ -49,7 +49,7 @@ def _smooth_energy_maps(args: argparse.Namespace) -> None:
         args.psf_radius,
         declination_range_min=args.declination_range_min,
         declination_range_max=args.declination_range_max,
-        outfile_path=args.outdir / f"{args.map_infile.stem}_smoothed.hd5",
+        outfile_path=args.outdir / f"{args.map_infile.name.split('.')[0]}_smoothed.hd5",
     )
 
 

@@ -1,16 +1,22 @@
-"""aruinject — ARU sensitivity study via Poisson realizations.
+"""aruinject — ARU trial runner for background studies and sensitivity estimates.
+
+Accepts one or two pre-computed expected-counts maps and runs Monte Carlo
+trials to characterise the TS / significance distribution.
 
 Workflow
 --------
-1. Read the short-term smoothed maptree, long-term smoothed maptree, and the
-   original (unsmoothed) long-term maptree.
-2. Estimate the expected counts as
-   ``lt_original_data * (st_bkg_smooth / lt_bkg_smooth)``.
-3. For each trial, draw a Poisson realization of those unsmoothed expected
-   counts, smooth the realization through the C++ top-hat kernel, and
-   compute the ARU TS and significance maps.
-4. Record the per-trial maximum significance for downstream sensitivity
-   analysis.
+1. Load the null hypothesis expected-counts map (required).
+2. Optionally load a second expected-counts map that encodes a signal
+   injection on top of the background.
+3. Smooth the null hypothesis map once; it is held fixed for all trials.
+4. Per trial:
+   a. **Background-only mode** (no injection map): Poisson-fluctuate the
+      unsmoothed null map and smooth the result → alternative hypothesis.
+   b. **Injection mode** (injection map provided): Poisson-fluctuate the
+      unsmoothed injection map and smooth the result → alternative hypothesis.
+5. Compute the ARU TS and significance maps from the fixed null and the
+   per-trial alternative.
+6. Record the per-trial maximum significance for downstream analysis.
 """
 
 import argparse
@@ -21,35 +27,41 @@ import numpy as np
 
 from aru_like import get_num_threads, set_num_threads
 from aru_like.logging import get_logger
-from aru_like.maptrees import load_maphd5_data, load_maptree_data
+from aru_like.maptrees import (
+    load_maphd5_data,
+    load_maphd5_metadata,
+    load_maptree_data,
+    load_maptree_metadata,
+)
 from aru_like.response import (
     get_all_dec_bins,
     get_psf_containment_radii,
     get_psf_containment_radii_single_dec_bin,
 )
-from aru_like.sigmaps import (
-    build_exp_counts_maptree,
-    display_trial_distribution,
-    run_aru_trials,
-)
-from aru_like.smoothing import read_smoothed_map
-from aru_like.typing import MaptreeContainer
-from aru_like.typing.types_catalog import ndarrf64
+from aru_like.sigmaps import display_trial_distribution, run_aru_trials
+from aru_like.typing.types_catalog import MaptreeMetadataContainer, ndarrf64
 
 logger = get_logger(__name__)
 
 
-def _load_maptree(path: Path, bin_ids: list[str]) -> MaptreeContainer:
+def _load_maptree(
+    path: Path, bin_ids: list[str]
+) -> tuple[MaptreeMetadataContainer, collections.OrderedDict[str, ndarrf64]]:
     """Load selected bins from a ROOT or HDF5 maptree into a MaptreeContainer."""
-    container: MaptreeContainer = collections.OrderedDict()
+    container = collections.OrderedDict()
     is_root = path.name.lower().endswith(".root")
+    if is_root:
+        metadata = load_maptree_metadata(path)
+    else:
+        metadata = load_maphd5_metadata(path)
     for bin_id in bin_ids:
         if is_root:
-            data_map, bkg_map = load_maptree_data(path, bin_id)
+            data_map, _ = load_maptree_data(path, bin_id)
         else:
-            data_map, bkg_map = load_maphd5_data(path, bin_id)
-        container[bin_id] = collections.OrderedDict({"data": data_map, "bkg": bkg_map})
-    return container
+            data_map, _ = load_maphd5_data(path, bin_id)
+        # container[bin_id] = collections.OrderedDict({"data": data_map, "bkg": bkg_map})
+        container[bin_id] = data_map
+    return metadata, container
 
 
 def main() -> None:
@@ -59,19 +71,20 @@ def main() -> None:
     )
     # TODO: add energy-maps convention
     parser.add_argument(
-        "input_smoothed_map_short_term",
+        "expected_counts_map",
         type=Path,
-        help="Smoothed short-term maptree (HDF5).",
+        help="Expected short-term counts; used as the null hypothesis (ROOT or HDF5)",
     )
     parser.add_argument(
-        "input_smoothed_map_long_term",
+        "expected_counts_map_injected",
         type=Path,
-        help="Smoothed long-term maptree (HDF5).",
-    )
-    parser.add_argument(
-        "input_map_long_term",
-        type=Path,
-        help="Original (unsmoothed) long-term maptree (ROOT or HDF5).",
+        nargs="?",
+        default=None,
+        help=(
+            "Expected short-term counts with source injection (ROOT or HDF5). "
+            "If omitted, the null hypothesis map is Poisson-fluctuated each trial "
+            "and used as the alternative hypothesis (background-only mode)."
+        ),
     )
     parser.add_argument(
         "--response",
@@ -115,23 +128,17 @@ def main() -> None:
     set_num_threads(args.nworkers)
     logger.info(f"Will run smoothing with {get_num_threads()} parallel workers")
 
-    logger.info("Reading short-term smoothed maptree")
-    short_meta, short_maptree = read_smoothed_map(args.input_smoothed_map_short_term)
-    logger.info("Reading long-term smoothed maptree")
-    _, long_maptree = read_smoothed_map(args.input_smoothed_map_long_term)
-
     all_bins = list(args.low_bins) + list(args.high_bins)
-    logger.info("Reading long-term original maptree")
-    lt_original = _load_maptree(args.input_map_long_term, all_bins)
 
-    logger.info("Building expected-counts maptree from original long-term data")
-    exp_counts_maptree, bin_id_list = build_exp_counts_maptree(
-        short_maptree,
-        long_maptree,
-        args.low_bins,
-        args.high_bins,
-        long_term_maptree=lt_original,
-    )
+    logger.info("Reading null hypothesis map")
+    metadata, original_exp_maptree = _load_maptree(args.expected_counts_map, all_bins)
+
+    src_inj_exp_maptree = None
+    if args.expected_counts_map_injected is not None:
+        logger.info("Reading alternative hypothesis map")
+        _, src_inj_exp_maptree = _load_maptree(
+            args.expected_counts_map_injected, all_bins
+        )
 
     src_dec = args.source_declination
     # Note: if the PSF is proven to not variate across the FOV, then a single declination band
@@ -146,7 +153,7 @@ def main() -> None:
         )
         # Response files with numeric bin IDs zero-pad to two digits (e.g. "09");
         # CLI bin IDs may not be padded. Try both forms so the lookup is robust.
-        for bin_id in bin_id_list:
+        for bin_id in all_bins:
             key = bin_id if bin_id in _radii_from_response else bin_id.zfill(2)
             if key not in _radii_from_response:
                 raise ValueError(
@@ -157,8 +164,8 @@ def main() -> None:
     else:
         logger.info("Computing per-pixel PSF radii from response file (all-sky mode)")
         _radii_from_response, lower_edges = get_psf_containment_radii(args.response)
-        all_dec_bins = get_all_dec_bins(int(short_meta["nside"]), lower_edges)
-        for bin_id in bin_id_list:
+        all_dec_bins = get_all_dec_bins(int(metadata["nside"]), lower_edges)
+        for bin_id in all_bins:
             key = bin_id if bin_id in _radii_from_response else bin_id.zfill(2)
             if key not in _radii_from_response:
                 raise ValueError(
@@ -168,23 +175,25 @@ def main() -> None:
             psf_radii_rad[bin_id] = _radii_from_response[key][all_dec_bins]
 
     header_meta = {
-        "STARTMJD": float(short_meta["startmjd"]),
-        "STOPMJD": float(short_meta["stopmjd"]),
-        "NTRANSITS": float(short_meta["ntransits"]),
-        "NSIDE": int(short_meta["nside"]),
+        "STARTMJD": float(metadata["startmjd"]),
+        "STOPMJD": float(metadata["stopmjd"]),
+        "NTRANSITS": float(metadata["ntransits"]),
+        "NSIDE": int(metadata["nside"]),
     }
 
-    name = args.input_smoothed_map_short_term.stem.replace("_smoothed", "")
+    name = args.expected_counts_map.stem
 
     logger.info(f"Running {args.n_trials} ARU trials")
     per_trial = run_aru_trials(
-        exp_counts_maptree=exp_counts_maptree,
-        bin_id_list=bin_id_list,
+        original_exp_maptree=original_exp_maptree,
+        low_fhit_bins=args.low_bins,
+        high_fhit_bins=args.high_bins,
         n_trials=args.n_trials,
         psf_radii_rad=psf_radii_rad,
         dec_min_deg=args.dec_min,
         dec_max_deg=args.dec_max,
         header_meta=header_meta,
+        source_injected_exp_maptree=src_inj_exp_maptree,
     )
 
     out_path = args.outdir / f"aru_trials_{name}.fits"
