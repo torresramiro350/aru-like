@@ -18,8 +18,8 @@ from aru_like.sigmaps import (
     plot_far_curve,
     plot_max_significance_distribution,
     plot_null_sig_distribution,
+    poisson_sample_data,
     run_far_trials,
-    sample_null_data,
     ts_and_sig_from_data,
 )
 from aru_like.smoothing import read_smoothed_map
@@ -167,7 +167,7 @@ def main() -> None:
             import healpy as hp
 
             rng = np.random.default_rng(args.seed + 10_000)
-            data = sample_null_data(exp_counts_maptree, rng)
+            data = poisson_sample_data(exp_counts_maptree, rng)
             _, sig_map = ts_and_sig_from_data(data, exp_counts_maptree, bin_id_list)
             valid = sig_map[(sig_map != hp.UNSEEN) & np.isfinite(sig_map)]
             plot_null_sig_distribution(valid, args.outdir, name)
