@@ -194,6 +194,7 @@ def main() -> None:
         dec_max_deg=args.dec_max,
         header_meta=header_meta,
         source_injected_exp_maptree=src_inj_exp_maptree,
+        disable_progress=True,
     )
 
     out_path = args.outdir / f"aru_trials_{name}.fits"

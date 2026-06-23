@@ -142,6 +142,7 @@ def ts_and_sig_from_data(
     low_fhit_bins: list[str],
     high_fhit_bins: list[str],
     ndof_eff: int | None = None,
+    disable_progress: bool = False,
 ) -> tuple[ndarrf64, ndarrf64]:
     """Run `get_loglike_map` + `get_ts_map` + `get_significance_map` for one trial."""
     null_maptree: dict[str, ndarrf64] = collections.OrderedDict()
@@ -150,7 +151,10 @@ def ts_and_sig_from_data(
     # NOTE: the boundaries of bin combination is bound to change depending on the
     # level of statistics
     for bin_id in tqdm(
-        low_fhit_bins, total=len(low_fhit_bins), desc="Computing log-likelihood maps"
+        low_fhit_bins,
+        total=len(low_fhit_bins),
+        desc="Computing log-likelihood maps (low)",
+        disable=disable_progress,
     ):
         null_maptree[bin_id], alt_maptree[bin_id] = get_loglike_map(
             null_hypothesis_maptree[bin_id], alternative_hypothesis_maptree[bin_id]
@@ -166,7 +170,10 @@ def ts_and_sig_from_data(
     in_fov = null_hypothesis_maptree[high_fhit_bins[0]] != hp.UNSEEN
 
     for bin_id in tqdm(
-        high_fhit_bins, total=len(high_fhit_bins), desc="Processing high fHit bins"
+        high_fhit_bins,
+        total=len(high_fhit_bins),
+        desc="Computing log-likelihood maps (high)",
+        disable=disable_progress,
     ):
         # NOTE: High fHit bins tend to contribute less than a degree of freedom because
         # of low statistics. Since each skymap has been shown to be completely
@@ -202,6 +209,7 @@ def run_aru_trials(
     ndof_eff: int | None = None,
     header_meta: dict | None = None,
     source_injected_exp_maptree: collections.OrderedDict[str, ndarrf64] | None = None,
+    disable_progress: bool = False,
 ) -> Table:
     """Run ``n_trials`` of the ARU pipeline on Poisson-fluctuated maps.
 

@@ -54,6 +54,7 @@ def get_ts_map(
     null_hyp_maps: dict[str, ndarrf64],
     alt_hyp_maps: dict[str, ndarrf64],
     analysis_bins: list[str],
+    disable_progress: bool = False,
 ) -> ndarrf64:
     """Compute the per-pixel test statistic (TS) map as a log-likelihood ratio over all
     analysis bins.
@@ -80,7 +81,12 @@ def get_ts_map(
     null_hyp_tot = np.zeros_like(null_hyp_maps[analysis_bins[0]])
     alt_hyp_tot = np.zeros_like(null_hyp_maps[analysis_bins[0]])
 
-    for binid in tqdm(analysis_bins, total=len(analysis_bins), desc="Evaluating TS"):
+    for binid in tqdm(
+        analysis_bins,
+        total=len(analysis_bins),
+        desc="Evaluating TS",
+        disable=disable_progress,
+    ):
         null_hyp_tot[valid] += null_hyp_maps[binid][valid]
         alt_hyp_tot[valid] += alt_hyp_maps[binid][valid]
 
