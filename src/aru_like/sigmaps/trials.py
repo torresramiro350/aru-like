@@ -213,7 +213,7 @@ def ts_and_sig_from_data(
         combined_high_fhit_null_map, combined_high_fhit_alt_map
     )
     eff_bin_list = low_fhit_bins + [high_fhit_bins[0]]
-    ts_map = get_ts_map(null_maptree, alt_maptree, eff_bin_list)
+    ts_map = get_ts_map(null_maptree, alt_maptree, eff_bin_list, disable_progress)
     dof = ndof_eff if ndof_eff is not None else len(eff_bin_list)
     sig_map = get_significance_map(ts_map, ndof_eff=dof)
 
