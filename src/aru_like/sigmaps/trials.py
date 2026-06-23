@@ -171,7 +171,7 @@ def ts_and_sig_from_data(
         # NOTE: High fHit bins tend to contribute less than a degree of freedom because
         # of low statistics. Since each skymap has been shown to be completely
         # independent, it is possible to combine them with a simple summation.
-        combined_high_fhit_null_map[in_fov] += null_hypothesis_maptree[bin_id]
+        combined_high_fhit_null_map[in_fov] += null_hypothesis_maptree[bin_id][in_fov]
         combined_high_fhit_alt_map[in_fov] += alternative_hypothesis_maptree[bin_id][
             in_fov
         ]
