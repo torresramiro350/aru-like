@@ -120,11 +120,17 @@ def smooth_maptree(
 def poisson_sample_data(
     exp_counts_maptree: collections.OrderedDict[str, ndarrf64],
 ) -> collections.OrderedDict[str, ndarrf64]:
-    """Draw a per-bin smoothed data map under the null hypothesis.
+    """Draw a Poisson realization of an expected-counts maptree.
 
-    For each bin: ``data = Poisson(exp_counts)`` in the FOV, `UNSEEN` outside.
-    Tiny numerical negatives in `exp` (possible from the division
-    `lt_data * st_bkg / lt_bkg`) are clipped to zero before sampling.
+    For each bin: ``data = Poisson(exp_counts)`` in the FOV, ``UNSEEN`` outside.
+    Tiny numerical negatives in ``exp`` (possible from the ratio
+    ``lt_data * st_bkg / lt_bkg``) are clipped to zero before sampling.
+
+    :param exp_counts_maptree: unsmoothed expected-counts maps to fluctuate,
+        one per bin.  May be the null hypothesis map (background-only mode) or
+        the injection map (injection mode).
+    :return: new maptree of integer Poisson counts; out-of-FOV pixels are
+        ``hp.UNSEEN``.
     """
     data_maptree: collections.OrderedDict[str, ndarrf64] = collections.OrderedDict()
     for bin_id, exp in exp_counts_maptree.items():
@@ -144,7 +150,23 @@ def ts_and_sig_from_data(
     ndof_eff: int | None = None,
     disable_progress: bool = False,
 ) -> tuple[ndarrf64, ndarrf64]:
-    """Run `get_loglike_map` + `get_ts_map` + `get_significance_map` for one trial."""
+    """Compute the TS map and significance map for one trial.
+
+    Calls ``get_loglike_map`` per bin, sums the high-fhit bins into a single
+    combined log-likelihood map, then derives the TS and significance maps.
+
+    :param null_hypothesis_maptree: smoothed expected-counts maps (fixed null),
+        one per bin.
+    :param alternative_hypothesis_maptree: smoothed Poisson-fluctuated maps
+        (per-trial alternative), one per bin.
+    :param low_fhit_bins: bin IDs processed individually in the likelihood.
+    :param high_fhit_bins: bin IDs whose log-likelihood maps are summed before
+        the TS computation.
+    :param ndof_eff: effective degrees of freedom for ``get_significance_map``;
+        defaults to ``len(low_fhit_bins) + 1``.
+    :param disable_progress: suppress tqdm progress bars when ``True``.
+    :return: ``(ts_map, sig_map)`` as HEALPix sky maps.
+    """
     null_maptree: dict[str, ndarrf64] = collections.OrderedDict()
     alt_maptree: dict[str, ndarrf64] = collections.OrderedDict()
 
@@ -235,6 +257,7 @@ def run_aru_trials(
     :param header_meta: extra key-value pairs written to the output table meta.
     :param source_injected_exp_maptree: unsmoothed expected-counts maps with a
         signal injection.  When provided, activates injection mode.
+    :param disable_progress: suppress tqdm progress bars when ``True``.
     :return: one row per trial with columns ``trial_id`` and ``max_sigma``.
     """
     if n_trials <= 0:
@@ -280,6 +303,7 @@ def run_aru_trials(
                 low_fhit_bins,
                 high_fhit_bins,
                 ndof_eff,
+                disable_progress,
             )
             valid = sig_map[(sig_map != hp.UNSEEN) & np.isfinite(sig_map)]
             max_sigmas[trial] = float(valid.max()) if valid.size else 0.0
