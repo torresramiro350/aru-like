@@ -19,6 +19,7 @@ null and the per-trial smoothed alternative.
 """
 
 import collections
+from pathlib import Path
 
 import healpy as hp
 import matplotlib.pyplot as plt
@@ -32,7 +33,12 @@ from ..logging import get_logger
 from ..processing import get_exp_counts_map
 from ..smoothing import smooth_map
 from ..typing import MaptreeContainer, ndarrf64
-from .ts_and_sig_maps import get_loglike_map, get_significance_map, get_ts_map
+from .ts_and_sig_maps import (
+    get_loglike_map,
+    get_significance_map,
+    get_ts_map,
+    save_skymap,
+)
 
 logger = get_logger(__name__)
 
@@ -232,6 +238,7 @@ def run_aru_trials(
     header_meta: dict | None = None,
     source_injected_exp_maptree: collections.OrderedDict[str, ndarrf64] | None = None,
     disable_progress: bool = False,
+    outdir_trial_maps: Path | None = None,
 ) -> Table:
     """Run ``n_trials`` of the ARU pipeline on Poisson-fluctuated maps.
 
@@ -258,6 +265,14 @@ def run_aru_trials(
     :param source_injected_exp_maptree: unsmoothed expected-counts maps with a
         signal injection.  When provided, activates injection mode.
     :param disable_progress: suppress tqdm progress bars when ``True``.
+    :param outdir_trial_maps: directory in which to write per-trial TS and
+        significance sky maps as gzip-compressed FITS files.  Files are named
+        ``tsmap_skymap_{trial}_bkg_only.fits.gz`` /
+        ``sigmap_skymap_{trial}_bkg_only.fits.gz`` in background-only mode and
+        ``tsmap_skymap_{trial}_steady_flare.fits.gz`` /
+        ``sigmap_skymap_{trial}_steady_flare.fits.gz`` in injection mode.
+        Requires ``header_meta`` to also be set; silently skipped otherwise.
+        ``None`` (default) disables map saving.
     :return: one row per trial with columns ``trial_id`` and ``max_sigma``.
     """
     if n_trials <= 0:
@@ -279,7 +294,7 @@ def run_aru_trials(
             alternative_hypothesis_smoothed = smooth_maptree(
                 null_fluctuated, psf_radii_rad, dec_min_deg, dec_max_deg
             )
-            _, sig_map = ts_and_sig_from_data(
+            ts_map, sig_map = ts_and_sig_from_data(
                 null_hypothesis_smoothed,
                 alternative_hypothesis_smoothed,
                 low_fhit_bins,
@@ -287,6 +302,27 @@ def run_aru_trials(
                 ndof_eff,
                 disable_progress,
             )
+
+            if outdir_trial_maps is not None and header_meta is not None:
+                save_skymap(
+                    outdir_trial_maps / f"tsmap_skymap_{trial}_bkg_only.fits.gz",
+                    ts_map,
+                    skymap_type="TS",
+                    transits=header_meta["NTRANSITS"],
+                    start_mjd=header_meta["STARTMJD"],
+                    stop_mjd=header_meta["STOPMJD"],
+                    overwrite=True,
+                )
+                save_skymap(
+                    outdir_trial_maps / f"sigmap_skymap_{trial}_bkg_only.fits.gz",
+                    sig_map,
+                    skymap_type="significance",
+                    transits=header_meta["NTRANSITS"],
+                    start_mjd=header_meta["STARTMJD"],
+                    stop_mjd=header_meta["STOPMJD"],
+                    overwrite=True,
+                )
+
             valid = sig_map[(sig_map != hp.UNSEEN) & np.isfinite(sig_map)]
             max_sigmas[trial] = float(valid.max()) if valid.size else 0.0
 
@@ -298,7 +334,7 @@ def run_aru_trials(
             alternative_hypothesis_smoothed = smooth_maptree(
                 fluctuated_with_injections, psf_radii_rad, dec_min_deg, dec_max_deg
             )
-            _, sig_map = ts_and_sig_from_data(
+            ts_map, sig_map = ts_and_sig_from_data(
                 null_hypothesis_smoothed,
                 alternative_hypothesis_smoothed,
                 low_fhit_bins,
@@ -309,6 +345,25 @@ def run_aru_trials(
             valid = sig_map[(sig_map != hp.UNSEEN) & np.isfinite(sig_map)]
             max_sigmas[trial] = float(valid.max()) if valid.size else 0.0
 
+            if outdir_trial_maps is not None and header_meta is not None:
+                save_skymap(
+                    outdir_trial_maps / f"tsmap_skymap_{trial}_steady_flare.fits.gz",
+                    ts_map,
+                    skymap_type="TS",
+                    transits=header_meta["NTRANSITS"],
+                    start_mjd=header_meta["STARTMJD"],
+                    stop_mjd=header_meta["STOPMJD"],
+                    overwrite=True,
+                )
+                save_skymap(
+                    outdir_trial_maps / f"sigmap_skymap_{trial}_steady_flare.fits.gz",
+                    sig_map,
+                    skymap_type="significance",
+                    transits=header_meta["NTRANSITS"],
+                    start_mjd=header_meta["STARTMJD"],
+                    stop_mjd=header_meta["STOPMJD"],
+                    overwrite=True,
+                )
     table = Table(
         data={"trial_id": np.arange(n_trials, dtype=np.int64), "max_sigma": max_sigmas}
     )
