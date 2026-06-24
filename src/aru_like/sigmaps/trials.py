@@ -1,11 +1,21 @@
-"""Monte Carlo trial generator for ARU background studies.
+"""Monte Carlo trial generator for ARU background and sensitivity studies.
 
-The aru-like null hypothesis is `short_term_data ~ Poisson(exp_counts)` with
-`exp_counts = lt_original_data * (st_bkg_smooth / lt_bkg_smooth)`. For each
-trial this module:
-  1. Poisson-resamples the *unsmoothed* expected counts;
-  2. smooths the fluctuated map;
-  3. runs the TS / significance pipeline on the smoothed result.
+Two operating modes, selected by whether a second expected-counts map is supplied:
+
+Background-only mode (one map):
+  The single map acts as both the null hypothesis and the basis for the
+  alternative hypothesis.  The null is smoothed once and held fixed.  Each
+  trial Poisson-fluctuates the unsmoothed null map, smooths the result, and
+  uses it as the alternative hypothesis.
+
+Injection mode (two maps):
+  The first map is the null hypothesis (smoothed once, held fixed).  The
+  second map — which encodes a signal injection on top of the background —
+  is Poisson-fluctuated and smoothed each trial to form the alternative
+  hypothesis.
+
+In both modes the TS map and significance map are computed from the fixed
+null and the per-trial smoothed alternative.
 """
 
 import collections
@@ -30,10 +40,9 @@ logger = get_logger(__name__)
 def build_exp_counts_maptree(
     short_term_maptree_smoothed: MaptreeContainer,
     long_term_maptree_smoothed: MaptreeContainer,
+    long_term_maptree: MaptreeContainer,
     low_bins: list[str],
     high_bins: list[str],
-    *,
-    long_term_maptree: MaptreeContainer | None = None,
 ) -> tuple[collections.OrderedDict[str, ndarrf64], list[str]]:
     """Build per-bin unsmoothed expected-counts maps.
 
@@ -58,15 +67,9 @@ def build_exp_counts_maptree(
         collections.OrderedDict()
     )
 
-    ltdata = (
-        long_term_maptree
-        if long_term_maptree is not None
-        else long_term_maptree_smoothed
-    )
-
     for bin_id in low_bins:
         exp_counts_maptree[bin_id] = get_exp_counts_map(
-            ltdata=ltdata[bin_id]["data"],
+            ltdata=long_term_maptree[bin_id]["data"],
             ltbkg=long_term_maptree_smoothed[bin_id]["bkg"],
             stbkg=short_term_maptree_smoothed[bin_id]["bkg"],
         )
@@ -76,7 +79,7 @@ def build_exp_counts_maptree(
     valid = template != hp.UNSEEN
     for bin_id in high_bins:
         exp = get_exp_counts_map(
-            ltdata=ltdata[bin_id]["data"],
+            ltdata=long_term_maptree[bin_id]["data"],
             ltbkg=long_term_maptree_smoothed[bin_id]["bkg"],
             stbkg=short_term_maptree_smoothed[bin_id]["bkg"],
         )
@@ -114,14 +117,20 @@ def smooth_maptree(
     return smoothed
 
 
-def sample_null_data(
+def poisson_sample_data(
     exp_counts_maptree: collections.OrderedDict[str, ndarrf64],
 ) -> collections.OrderedDict[str, ndarrf64]:
-    """Draw a per-bin smoothed data map under the null hypothesis.
+    """Draw a Poisson realization of an expected-counts maptree.
 
-    For each bin: ``data = Poisson(exp_counts)`` in the FOV, `UNSEEN` outside.
-    Tiny numerical negatives in `exp` (possible from the division
-    `lt_data * st_bkg / lt_bkg`) are clipped to zero before sampling.
+    For each bin: ``data = Poisson(exp_counts)`` in the FOV, ``UNSEEN`` outside.
+    Tiny numerical negatives in ``exp`` (possible from the ratio
+    ``lt_data * st_bkg / lt_bkg``) are clipped to zero before sampling.
+
+    :param exp_counts_maptree: unsmoothed expected-counts maps to fluctuate,
+        one per bin.  May be the null hypothesis map (background-only mode) or
+        the injection map (injection mode).
+    :return: new maptree of integer Poisson counts; out-of-FOV pixels are
+        ``hp.UNSEEN``.
     """
     data_maptree: collections.OrderedDict[str, ndarrf64] = collections.OrderedDict()
     for bin_id, exp in exp_counts_maptree.items():
@@ -134,72 +143,171 @@ def sample_null_data(
 
 
 def ts_and_sig_from_data(
-    data_maptree: collections.OrderedDict[str, ndarrf64],
-    exp_counts_maptree: collections.OrderedDict[str, ndarrf64],
-    bin_id_list: list[str],
+    null_hypothesis_maptree: collections.OrderedDict[str, ndarrf64],
+    alternative_hypothesis_maptree: collections.OrderedDict[str, ndarrf64],
+    low_fhit_bins: list[str],
+    high_fhit_bins: list[str],
     ndof_eff: int | None = None,
+    disable_progress: bool = False,
 ) -> tuple[ndarrf64, ndarrf64]:
-    """Run `get_loglike_map` + `get_ts_map` + `get_significance_map` for one trial."""
+    """Compute the TS map and significance map for one trial.
+
+    Calls ``get_loglike_map`` per bin, sums the high-fhit bins into a single
+    combined log-likelihood map, then derives the TS and significance maps.
+
+    :param null_hypothesis_maptree: smoothed expected-counts maps (fixed null),
+        one per bin.
+    :param alternative_hypothesis_maptree: smoothed Poisson-fluctuated maps
+        (per-trial alternative), one per bin.
+    :param low_fhit_bins: bin IDs processed individually in the likelihood.
+    :param high_fhit_bins: bin IDs whose log-likelihood maps are summed before
+        the TS computation.
+    :param ndof_eff: effective degrees of freedom for ``get_significance_map``;
+        defaults to ``len(low_fhit_bins) + 1``.
+    :param disable_progress: suppress tqdm progress bars when ``True``.
+    :return: ``(ts_map, sig_map)`` as HEALPix sky maps.
+    """
     null_maptree: dict[str, ndarrf64] = collections.OrderedDict()
     alt_maptree: dict[str, ndarrf64] = collections.OrderedDict()
-    for bin_id in bin_id_list:
+
+    # NOTE: the boundaries of bin combination is bound to change depending on the
+    # level of statistics
+    for bin_id in tqdm(
+        low_fhit_bins,
+        total=len(low_fhit_bins),
+        desc="Computing log-likelihood maps (low)",
+        disable=disable_progress,
+    ):
         null_maptree[bin_id], alt_maptree[bin_id] = get_loglike_map(
-            exp_counts_maptree[bin_id], data_maptree[bin_id]
+            null_hypothesis_maptree[bin_id], alternative_hypothesis_maptree[bin_id]
         )
-    ts_map = get_ts_map(null_maptree, alt_maptree, bin_id_list)
-    dof = ndof_eff if ndof_eff is not None else len(bin_id_list)
+
+    combined_high_fhit_null_map = np.zeros_like(
+        null_hypothesis_maptree[high_fhit_bins[0]], dtype=float
+    )
+    combined_high_fhit_alt_map = np.zeros_like(
+        null_hypothesis_maptree[high_fhit_bins[0]], dtype=float
+    )
+
+    in_fov = null_hypothesis_maptree[high_fhit_bins[0]] != hp.UNSEEN
+
+    for bin_id in tqdm(
+        high_fhit_bins,
+        total=len(high_fhit_bins),
+        desc="Computing log-likelihood maps (high)",
+        disable=disable_progress,
+    ):
+        # NOTE: High fHit bins tend to contribute less than a degree of freedom because
+        # of low statistics. Since each skymap has been shown to be completely
+        # independent, it is possible to combine them with a simple summation.
+        combined_high_fhit_null_map[in_fov] += null_hypothesis_maptree[bin_id][in_fov]
+        combined_high_fhit_alt_map[in_fov] += alternative_hypothesis_maptree[bin_id][
+            in_fov
+        ]
+
+    # out-of-FOV pixels were never accumulated — restore the sentinel
+    combined_high_fhit_null_map[~in_fov] = hp.UNSEEN
+    combined_high_fhit_alt_map[~in_fov] = hp.UNSEEN
+
+    (null_maptree[high_fhit_bins[0]], alt_maptree[high_fhit_bins[0]]) = get_loglike_map(
+        combined_high_fhit_null_map, combined_high_fhit_alt_map
+    )
+    eff_bin_list = low_fhit_bins + [high_fhit_bins[0]]
+    ts_map = get_ts_map(null_maptree, alt_maptree, eff_bin_list, disable_progress)
+    dof = ndof_eff if ndof_eff is not None else len(eff_bin_list)
     sig_map = get_significance_map(ts_map, ndof_eff=dof)
+
     return ts_map, sig_map
 
 
 def run_aru_trials(
-    exp_counts_maptree: collections.OrderedDict[str, ndarrf64],
-    bin_id_list: list[str],
+    original_exp_maptree: collections.OrderedDict[str, ndarrf64],
+    low_fhit_bins: list[str],
+    high_fhit_bins: list[str],
     n_trials: int,
     psf_radii_rad: dict[str, float] | dict[str, ndarrf64],
     dec_min_deg: float,
     dec_max_deg: float,
     ndof_eff: int | None = None,
     header_meta: dict | None = None,
+    source_injected_exp_maptree: collections.OrderedDict[str, ndarrf64] | None = None,
+    disable_progress: bool = False,
 ) -> Table:
     """Run ``n_trials`` of the ARU pipeline on Poisson-fluctuated maps.
 
-    Per trial:
+    The null hypothesis (``original_exp_maptree``) is smoothed once and held
+    fixed for all trials.  The alternative hypothesis is constructed per trial:
 
-    1. Draw a Poisson realization of the *unsmoothed* expected counts.
-    2. Smooth the realization with the per-bin PSF radii.
-    3. Compute the TS map and significance map against the smoothed
-       expected counts.
+    * **Background-only** (``source_injected_exp_maptree is None``): the
+      unsmoothed null map is Poisson-fluctuated and smoothed each trial.
+    * **Injection** (``source_injected_exp_maptree`` provided): the unsmoothed
+      injection map is Poisson-fluctuated and smoothed each trial.
 
-    :param exp_counts_maptree: unsmoothed expected-counts maps, one per bin.
-    :param bin_id_list: ordered list of bin IDs passed to ``get_ts_map``.
+    :param original_exp_maptree: unsmoothed expected-counts maps (null
+        hypothesis), one per bin.
+    :param low_fhit_bins: fhit bin IDs treated individually in the likelihood.
+    :param high_fhit_bins: fhit bin IDs combined into a single map for the
+        likelihood.
     :param n_trials: number of Monte Carlo trials.
     :param psf_radii_rad: per-bin PSF containment radius [radians].
     :param dec_min_deg: southern FOV boundary [degrees].
     :param dec_max_deg: northern FOV boundary [degrees].
     :param ndof_eff: effective degrees of freedom for the significance map;
-        defaults to ``len(bin_id_list)``.
+        defaults to ``len(low_fhit_bins) + 1``.
     :param header_meta: extra key-value pairs written to the output table meta.
+    :param source_injected_exp_maptree: unsmoothed expected-counts maps with a
+        signal injection.  When provided, activates injection mode.
+    :param disable_progress: suppress tqdm progress bars when ``True``.
     :return: one row per trial with columns ``trial_id`` and ``max_sigma``.
     """
     if n_trials <= 0:
         raise ValueError("n_trials must be > 0")
 
     # Smooth expected counts once — fixed TS reference for all trials.
-    exp_counts_smooth = smooth_maptree(
-        exp_counts_maptree, psf_radii_rad, dec_min_deg, dec_max_deg
+    null_hypothesis_smoothed = smooth_maptree(
+        original_exp_maptree, psf_radii_rad, dec_min_deg, dec_max_deg
     )
 
     max_sigmas = np.zeros(n_trials, dtype=np.float64)
 
-    for trial in tqdm(range(n_trials), desc="ARU trials"):
-        null_raw = sample_null_data(exp_counts_maptree)
-        data_smooth = smooth_maptree(null_raw, psf_radii_rad, dec_min_deg, dec_max_deg)
-        _, sig_map = ts_and_sig_from_data(
-            data_smooth, exp_counts_smooth, bin_id_list, ndof_eff
-        )
-        valid = sig_map[(sig_map != hp.UNSEEN) & np.isfinite(sig_map)]
-        max_sigmas[trial] = float(valid.max()) if valid.size else 0.0
+    # background fluctuations only
+    if source_injected_exp_maptree is None:
+        for trial in tqdm(range(n_trials), desc="ARU trials"):
+            null_fluctuated = poisson_sample_data(original_exp_maptree)
+            # NOTE: fluctuated map acts as the alternative hypothesis for bkg
+            # fluctuations only
+            alternative_hypothesis_smoothed = smooth_maptree(
+                null_fluctuated, psf_radii_rad, dec_min_deg, dec_max_deg
+            )
+            _, sig_map = ts_and_sig_from_data(
+                null_hypothesis_smoothed,
+                alternative_hypothesis_smoothed,
+                low_fhit_bins,
+                high_fhit_bins,
+                ndof_eff,
+                disable_progress,
+            )
+            valid = sig_map[(sig_map != hp.UNSEEN) & np.isfinite(sig_map)]
+            max_sigmas[trial] = float(valid.max()) if valid.size else 0.0
+
+    else:
+        for trial in tqdm(range(n_trials), desc="ARU trials"):
+            fluctuated_with_injections = poisson_sample_data(
+                source_injected_exp_maptree
+            )
+            alternative_hypothesis_smoothed = smooth_maptree(
+                fluctuated_with_injections, psf_radii_rad, dec_min_deg, dec_max_deg
+            )
+            _, sig_map = ts_and_sig_from_data(
+                null_hypothesis_smoothed,
+                alternative_hypothesis_smoothed,
+                low_fhit_bins,
+                high_fhit_bins,
+                ndof_eff,
+                disable_progress,
+            )
+            valid = sig_map[(sig_map != hp.UNSEEN) & np.isfinite(sig_map)]
+            max_sigmas[trial] = float(valid.max()) if valid.size else 0.0
 
     table = Table(
         data={"trial_id": np.arange(n_trials, dtype=np.int64), "max_sigma": max_sigmas}
@@ -223,11 +331,6 @@ def display_trial_distribution(max_sig_arr: ndarrf64) -> Figure:
     # survival probability
     ecdf = stats.ecdf(max_sig_arr)
     sf = ecdf.sf
-
-    # logger.info(
-    #     f"Survival Probability for significance above {sigma_threshold} "
-    #     f"sigma is {sf.evaluate(sigma_threshold)}"
-    # )
 
     sf.plot(color="black", label="Empirical SF")
     ax.stairs(hist, edges, fill=True, color="#56B4E9", label="Bkg Fluctuations")

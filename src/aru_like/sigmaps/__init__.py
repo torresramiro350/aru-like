@@ -9,8 +9,8 @@ from .far_figures import (
 from .trials import (
     build_exp_counts_maptree,
     display_trial_distribution,
+    poisson_sample_data,
     run_aru_trials,
-    sample_null_data,
     smooth_maptree,
     ts_and_sig_from_data,
 )
