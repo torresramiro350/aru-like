@@ -1,4 +1,4 @@
-"""aruinject — ARU trial runner for background studies and sensitivity estimates.
+"""arutrials — ARU trial runner for background studies and sensitivity estimates.
 
 Accepts one or two pre-computed expected-counts maps and runs Monte Carlo
 trials to characterise the TS / significance distribution.
