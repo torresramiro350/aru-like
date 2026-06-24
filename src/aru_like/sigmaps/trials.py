@@ -305,7 +305,7 @@ def run_aru_trials(
 
             if outdir_trial_maps is not None and header_meta is not None:
                 save_skymap(
-                    outdir_trial_maps / f"tsmap_skymap_{trial}_bkg_only.fits.gz",
+                    outdir_trial_maps / f"tsmap_skymap_trial_{trial}_bkg_only.fits.gz",
                     ts_map,
                     skymap_type="TS",
                     transits=header_meta["NTRANSITS"],
@@ -314,7 +314,7 @@ def run_aru_trials(
                     overwrite=True,
                 )
                 save_skymap(
-                    outdir_trial_maps / f"sigmap_skymap_{trial}_bkg_only.fits.gz",
+                    outdir_trial_maps / f"sigmap_skymap_trial_{trial}_bkg_only.fits.gz",
                     sig_map,
                     skymap_type="significance",
                     transits=header_meta["NTRANSITS"],
@@ -347,7 +347,8 @@ def run_aru_trials(
 
             if outdir_trial_maps is not None and header_meta is not None:
                 save_skymap(
-                    outdir_trial_maps / f"tsmap_skymap_{trial}_steady_flare.fits.gz",
+                    outdir_trial_maps
+                    / f"tsmap_skymap_trial_{trial}_steady_flare.fits.gz",
                     ts_map,
                     skymap_type="TS",
                     transits=header_meta["NTRANSITS"],
@@ -356,7 +357,8 @@ def run_aru_trials(
                     overwrite=True,
                 )
                 save_skymap(
-                    outdir_trial_maps / f"sigmap_skymap_{trial}_steady_flare.fits.gz",
+                    outdir_trial_maps
+                    / f"sigmap_skymap_trial_{trial}_steady_flare.fits.gz",
                     sig_map,
                     skymap_type="significance",
                     transits=header_meta["NTRANSITS"],
