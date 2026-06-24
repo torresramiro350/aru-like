@@ -12,7 +12,7 @@ authors = [
 [project.scripts]
 arublind = "aru_like.scripts.aru_blind_search:main"
 arufar = "aru_like.scripts.aru_far:main"
-aruinject = "aru_like.scripts.aru_inject:main"
+arutrials = "aru_like.scripts.aru_trials:main"
 arusimu = "aru_like.scripts.aru_simu:main"
 arumap = "aru_like.scripts.aru_sigmaps:main"
 smoothedmap = "aru_like.scripts.map_smoothing:main"
@@ -61,6 +61,7 @@ ty = ">=0.0.39,<0.0.40"
 
 [tool.pixi.tasks]
 # use packages within pixi environment to build the package
+clean = "rm -rf build compile_commands.json"
 configure = "cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$CONDA_PREFIX"
 compdb = { cmd = "ln -sf build/compile_commands.json compile_commands.json", depends-on = [
   "configure",

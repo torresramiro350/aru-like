@@ -1,4 +1,4 @@
-"""aruinject — ARU trial runner for background studies and sensitivity estimates.
+"""arutrials — ARU trial runner for background studies and sensitivity estimates.
 
 Accepts one or two pre-computed expected-counts maps and runs Monte Carlo
 trials to characterise the TS / significance distribution.
@@ -17,6 +17,8 @@ Workflow
 5. Compute the ARU TS and significance maps from the fixed null and the
    per-trial alternative.
 6. Record the per-trial maximum significance for downstream analysis.
+7. Optionally write the per-trial TS and significance sky maps to disk
+   (enabled with ``--save-maps``).
 """
 
 import argparse
@@ -119,7 +121,19 @@ def main() -> None:
         "--nworkers", type=int, default=1, help="Number of OpenMP threads for smoothing"
     )
     parser.add_argument(
-        "--outdir", type=Path, default=Path.cwd(), help="Output path to trial maps"
+        "--outdir",
+        type=Path,
+        default=Path.cwd(),
+        help="Output directory for the summary table, distribution plot, and (if "
+        "--save-maps is set) per-trial sky maps.",
+    )
+    parser.add_argument(
+        "--save-maps",
+        dest="save_maps",
+        action="store_true",
+        default=False,
+        help="Write per-trial TS and significance sky maps to --outdir. "
+        "Produces 2 × n_trials gzip-compressed FITS files.",
     )
 
     args = parser.parse_args()
@@ -195,6 +209,7 @@ def main() -> None:
         header_meta=header_meta,
         source_injected_exp_maptree=src_inj_exp_maptree,
         disable_progress=True,
+        outdir_trial_maps=args.outdir if args.save_maps else None,
     )
 
     out_path = args.outdir / f"aru_trials_{name}.fits"
