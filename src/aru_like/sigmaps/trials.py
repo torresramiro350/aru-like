@@ -283,6 +283,9 @@ def run_aru_trials(
         original_exp_maptree, psf_radii_rad, dec_min_deg, dec_max_deg
     )
 
+    if source_injected_exp_maptree is not None:
+        del original_exp_maptree
+
     max_sigmas = np.zeros(n_trials, dtype=np.float64)
 
     # background fluctuations only
