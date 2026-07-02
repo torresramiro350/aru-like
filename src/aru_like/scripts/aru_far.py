@@ -7,24 +7,49 @@ distribution of the brightest candidate per trial.
 """
 
 import argparse
+import collections
 from pathlib import Path
 
 import numpy as np
-from astropy.table import Table
 
+from aru_like import get_num_threads, set_num_threads
 from aru_like.logging import get_logger
-from aru_like.sigmaps import (
-    build_exp_counts_maptree,
-    plot_far_curve,
-    plot_max_significance_distribution,
-    plot_null_sig_distribution,
-    poisson_sample_data,
-    run_far_trials,
-    ts_and_sig_from_data,
+from aru_like.maptrees import (
+    load_maphd5_data,
+    load_maphd5_metadata,
+    load_maptree_data,
+    load_maptree_metadata,
 )
-from aru_like.smoothing import read_smoothed_map
+from aru_like.response import (
+    get_all_dec_bins,
+    get_psf_containment_radii,
+    get_psf_containment_radii_single_dec_bin,
+)
+from aru_like.sigmaps import run_aru_trials
+from aru_like.sigmaps.far_figures import plot_far_curve
+from aru_like.typing.types_catalog import MaptreeMetadataContainer, ndarrf64
 
 logger = get_logger(__name__)
+
+
+def _load_maptree(
+    path: Path, bin_ids: list[str]
+) -> tuple[MaptreeMetadataContainer, collections.OrderedDict[str, ndarrf64]]:
+    """Load selected bins from a ROOT or HDF5 maptree into a MaptreeContainer."""
+    container = collections.OrderedDict()
+    is_root = path.name.lower().endswith(".root")
+    if is_root:
+        metadata = load_maptree_metadata(path)
+    else:
+        metadata = load_maphd5_metadata(path)
+    for bin_id in bin_ids:
+        if is_root:
+            data_map, _ = load_maptree_data(path, bin_id)
+        else:
+            data_map, _ = load_maphd5_data(path, bin_id)
+        # container[bin_id] = collections.OrderedDict({"data": data_map, "bkg": bkg_map})
+        container[bin_id] = data_map
+    return metadata, container
 
 
 def main() -> None:
@@ -32,20 +57,47 @@ def main() -> None:
         description="False-alarm-rate study of the aru-like blind search."
     )
     parser.add_argument(
-        "input_smoothed_map_short_term",
+        "expected_counts_map",
         type=Path,
-        help="Smoothed short-term maptree (HDF5).",
+        help="Expected short-term counts; used as the null hypothesis (ROOT or HDF5)",
     )
     parser.add_argument(
-        "input_smoothed_map_long_term",
+        "expected_counts_map_injected",
         type=Path,
-        help="Smoothed long-term maptree (HDF5).",
+        nargs="?",
+        default=None,
+        help=(
+            "Expected short-term counts with source injection (ROOT or HDF5). "
+            "If omitted, the null hypothesis map is Poisson-fluctuated each trial "
+            "and used as the alternative hypothesis (background-only mode)."
+        ),
+    )
+    parser.add_argument(
+        "--response",
+        type=Path,
+        required=True,
+        help="Detector response file (ROOT) used to derive per-bin PSF smoothing radii.",
     )
     parser.add_argument(
         "--low-bins", dest="low_bins", type=str, nargs="+", required=True
     )
     parser.add_argument(
         "--high-bins", dest="high_bins", type=str, nargs="+", required=True
+    )
+    parser.add_argument(
+        "--dec-min", type=float, required=True, help="FOV lower declination [deg]."
+    )
+    parser.add_argument(
+        "--dec-max", type=float, required=True, help="FOV upper declination [deg]."
+    )
+    parser.add_argument(
+        "--dec",
+        dest="source_declination",
+        type=float,
+        default=None,
+        help="Optimal declination band value. "
+        "Smoothing assumes a single the declination band to estimate the "
+        "PSFs per bin according to the provided declination coordinate.",
     )
     parser.add_argument(
         "--n-trials", type=int, default=1000, help="Number of null realizations."
@@ -58,118 +110,118 @@ def main() -> None:
         help="Significance thresholds for the FAR curve.",
     )
     parser.add_argument(
-        "--min-separation-deg",
-        type=float,
-        default=1.0,
-        help="Minimum angular separation between candidates after dedup.",
-    )
-    parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--outdir", type=Path, default=Path.cwd())
-    parser.add_argument(
-        "--figs",
-        action="store_true",
-        help="Generate FAR curve and max-sigma distribution figures.",
+        "--nworkers", type=int, default=1, help="Number of OpenMP threads for smoothing"
     )
     parser.add_argument(
-        "--save-pixel-sigma",
+        "--outdir",
+        type=Path,
+        default=Path.cwd(),
+        help="Output directory for the summary table, distribution plot, and (if "
+        "--save-maps is set) per-trial sky maps.",
+    )
+    parser.add_argument(
+        "--save-maps",
+        dest="save_maps",
         action="store_true",
-        help=(
-            "Also stack one extra null trial's in-FOV per-pixel significance "
-            "distribution against N(0,1) (diagnostic only)."
-        ),
+        default=False,
+        help="Write per-trial TS and significance sky maps to --outdir. "
+        "Produces 2 × n_trials gzip-compressed FITS files.",
     )
 
     args = parser.parse_args()
     args.outdir.mkdir(parents=True, exist_ok=True)
 
-    logger.info("Reading short-term smoothed maptree")
-    short_meta, short_maptree = read_smoothed_map(args.input_smoothed_map_short_term)
-    logger.info("Reading long-term smoothed maptree")
-    _, long_maptree = read_smoothed_map(args.input_smoothed_map_long_term)
+    set_num_threads(args.nworkers)
+    logger.info(f"Will run smoothing with {get_num_threads()} parallel workers")
 
-    logger.info("Building expected-counts maptree")
-    exp_counts_maptree, bin_id_list = build_exp_counts_maptree(
-        short_maptree, long_maptree, args.low_bins, args.high_bins
-    )
+    all_bins = list(args.low_bins) + list(args.high_bins)
+
+    logger.info("Reading null hypothesis map")
+    metadata, original_exp_maptree = _load_maptree(args.expected_counts_map, all_bins)
+
+    src_inj_exp_maptree = None
+    if args.expected_counts_map_injected is not None:
+        logger.info("Reading alternative hypothesis map")
+        _, src_inj_exp_maptree = _load_maptree(
+            args.expected_counts_map_injected, all_bins
+        )
+
+    src_dec = args.source_declination
+    # Note: if the PSF is proven to not variate across the FOV, then a single declination band
+    # is selected.
+    psf_radii_rad: dict[str, float] | dict[str, ndarrf64] = {}
+    if src_dec is not None:
+        logger.info(
+            f"Computing per-bin PSF radii from response file (mid-dec={src_dec:.1f} deg)"
+        )
+        _radii_from_response = get_psf_containment_radii_single_dec_bin(
+            args.response, source_declination=src_dec
+        )
+        # Response files with numeric bin IDs zero-pad to two digits (e.g. "09");
+        # CLI bin IDs may not be padded. Try both forms so the lookup is robust.
+        for bin_id in all_bins:
+            key = bin_id if bin_id in _radii_from_response else bin_id.zfill(2)
+            if key not in _radii_from_response:
+                raise ValueError(
+                    f"PSF radius not found in response file for bin '{bin_id}'. "
+                    f"Available keys: {list(_radii_from_response)[:10]}"
+                )
+            psf_radii_rad[bin_id] = float(_radii_from_response[key])
+    else:
+        logger.info("Computing per-pixel PSF radii from response file (all-sky mode)")
+        _radii_from_response, lower_edges = get_psf_containment_radii(args.response)
+        all_dec_bins = get_all_dec_bins(int(metadata["nside"]), lower_edges)
+        for bin_id in all_bins:
+            key = bin_id if bin_id in _radii_from_response else bin_id.zfill(2)
+            if key not in _radii_from_response:
+                raise ValueError(
+                    f"PSF radius not found in response file for bin '{bin_id}'. "
+                    f"Available keys: {list(_radii_from_response)[:10]}"
+                )
+            psf_radii_rad[bin_id] = _radii_from_response[key][all_dec_bins]
 
     header_meta = {
-        "STARTMJD": float(short_meta["startmjd"]),
-        "STOPMJD": float(short_meta["stopmjd"]),
-        "NTRANSITS": float(short_meta["ntransits"]),
-        "NSIDE": int(short_meta["nside"]),
+        "STARTMJD": float(metadata["startmjd"]),
+        "STOPMJD": float(metadata["stopmjd"]),
+        "NTRANSITS": float(metadata["ntransits"]),
+        "NSIDE": int(metadata["nside"]),
     }
 
-    name = args.input_smoothed_map_short_term.stem.replace("_smoothed", "")
+    name = args.expected_counts_map.stem
 
-    logger.info(f"Running {args.n_trials} FAR trials (seed={args.seed})")
-    candidates, per_trial = run_far_trials(
-        exp_counts_maptree=exp_counts_maptree,
-        bin_id_list=bin_id_list,
+    logger.info(f"Running {args.n_trials} ARU trials")
+    per_trial = run_aru_trials(
+        original_exp_maptree=original_exp_maptree,
+        low_fhit_bins=args.low_bins,
+        high_fhit_bins=args.high_bins,
         n_trials=args.n_trials,
-        thresholds=list(args.thresholds),
-        min_separation_deg=args.min_separation_deg,
-        seed=args.seed,
+        psf_radii_rad=psf_radii_rad,
+        dec_min_deg=args.dec_min,
+        dec_max_deg=args.dec_max,
         header_meta=header_meta,
+        source_injected_exp_maptree=src_inj_exp_maptree,
+        disable_progress=True,
+        outdir_trial_maps=args.outdir if args.save_maps else None,
     )
 
-    cand_path = args.outdir / f"far_candidates_{name}.fits"
-    if len(candidates) > 0:
-        candidates.write(cand_path, format="fits", overwrite=True)
-        logger.info(f"Saved {cand_path} ({len(candidates)} candidates)")
-    else:
-        logger.info("No candidates above the lowest threshold across all trials")
+    out_path = args.outdir / f"aru_trials_{name}.fits"
+    per_trial.write(out_path, format="fits", overwrite=True)
+    logger.info(f"Saved {out_path}")
 
-    pertrial_path = args.outdir / f"far_per_trial_{name}.fits"
-    per_trial.write(pertrial_path, format="fits", overwrite=True)
-    logger.info(f"Saved {pertrial_path}")
+    # search for trials about threshold
+    sorted_max_sigma = np.sort(np.asarray(per_trial["max_sigma"]))
+    n_candidates_per_threshold = np.searchsorted(
+        sorted_max_sigma, args.thresholds, side="right"
+    )
+    fig = plot_far_curve(
+        thresholds=args.thresholds,
+        n_candidates_per_threshold=n_candidates_per_threshold,
+        n_trials=len(sorted_max_sigma),
+    )
 
-    summary_rows = []
-    for t in args.thresholds:
-        col = f"n_above_{t:g}sigma"
-        total = int(np.sum(per_trial[col]))
-        trials_with_any = int(np.sum(np.asarray(per_trial[col]) > 0))
-        summary_rows.append(
-            {
-                "threshold": float(t),
-                "n_candidates_total": total,
-                "n_trials_with_any": trials_with_any,
-                "far_per_trial": total / float(args.n_trials),
-                "frac_trials_with_any": trials_with_any / float(args.n_trials),
-            }
-        )
-    summary = Table(rows=summary_rows)
-    summary["threshold"].unit = "sigma"
-    summary.meta.update(header_meta)
-    summary.meta["NTRIALS"] = int(args.n_trials)
-    summary.meta["SEED"] = int(args.seed)
-    summary_path = args.outdir / f"far_summary_{name}.fits"
-    summary.write(summary_path, format="fits", overwrite=True)
-    logger.info(f"Saved {summary_path}")
-    logger.info("FAR summary:\n" + str(summary))
-
-    if args.figs:
-        plot_far_curve(
-            thresholds=list(args.thresholds),
-            n_candidates_per_threshold=[r["n_candidates_total"] for r in summary_rows],
-            n_trials=args.n_trials,
-            outdir=args.outdir,
-            outname=name,
-            transits_per_trial=float(short_meta["ntransits"]),
-        )
-        plot_max_significance_distribution(
-            np.asarray(per_trial["max_sigma"], dtype=np.float64),
-            args.outdir,
-            name,
-            threshold_lines=tuple(float(t) for t in args.thresholds),
-        )
-
-        if args.save_pixel_sigma:
-            import healpy as hp
-
-            rng = np.random.default_rng(args.seed + 10_000)
-            data = poisson_sample_data(exp_counts_maptree, rng)
-            _, sig_map = ts_and_sig_from_data(data, exp_counts_maptree, bin_id_list)
-            valid = sig_map[(sig_map != hp.UNSEEN) & np.isfinite(sig_map)]
-            plot_null_sig_distribution(valid, args.outdir, name)
+    fig.tight_layout()
+    out = args.outdir / f"far_curve_ntrials_{len(sorted_max_sigma)}.png"
+    fig.savefig(out, dpi=300, bbox_inches="tight")
+    logger.info(f"Saved {out}")
 
     logger.info("Done")

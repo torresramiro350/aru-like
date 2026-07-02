@@ -4,6 +4,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.figure import Figure
 from scipy.stats import norm
 
 from ..logging import get_logger
@@ -16,10 +17,8 @@ def plot_far_curve(
     thresholds: list[float],
     n_candidates_per_threshold: list[int],
     n_trials: int,
-    outdir: Path,
-    outname: str,
     transits_per_trial: float | None = None,
-) -> None:
+) -> Figure:
     """FAR vs significance threshold.
 
     Plots candidates per trial (log y). When ``transits_per_trial`` is given,
@@ -41,12 +40,7 @@ def plot_far_curve(
         ax2.set_ylim(np.asarray(ax.get_ylim()) / transits_per_trial)
         ax2.set_ylabel("Candidates per transit", fontsize=14)
         ax2.tick_params(axis="y", labelsize=12)
-
-    fig.tight_layout()
-    out = outdir / f"far_curve_{outname}.png"
-    fig.savefig(out, dpi=300, bbox_inches="tight")
-    plt.close(fig)
-    logger.info(f"Saved {out}")
+    return fig
 
 
 def plot_max_significance_distribution(
