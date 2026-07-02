@@ -294,6 +294,9 @@ def run_aru_trials(
             alternative_hypothesis_smoothed = smooth_maptree(
                 null_fluctuated, psf_radii_rad, dec_min_deg, dec_max_deg
             )
+
+            del null_fluctuated
+
             ts_map, sig_map = ts_and_sig_from_data(
                 null_hypothesis_smoothed,
                 alternative_hypothesis_smoothed,
@@ -302,6 +305,8 @@ def run_aru_trials(
                 ndof_eff,
                 disable_progress,
             )
+
+            del alternative_hypothesis_smoothed
 
             if outdir_trial_maps is not None and header_meta is not None:
                 save_skymap(
@@ -334,6 +339,9 @@ def run_aru_trials(
             alternative_hypothesis_smoothed = smooth_maptree(
                 fluctuated_with_injections, psf_radii_rad, dec_min_deg, dec_max_deg
             )
+
+            del fluctuated_with_injections
+
             ts_map, sig_map = ts_and_sig_from_data(
                 null_hypothesis_smoothed,
                 alternative_hypothesis_smoothed,
@@ -342,6 +350,9 @@ def run_aru_trials(
                 ndof_eff,
                 disable_progress,
             )
+
+            del alternative_hypothesis_smoothed
+
             valid = sig_map[(sig_map != hp.UNSEEN) & np.isfinite(sig_map)]
             max_sigmas[trial] = float(valid.max()) if valid.size else 0.0
 
