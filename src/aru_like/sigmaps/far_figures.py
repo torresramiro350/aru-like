@@ -19,10 +19,24 @@ def plot_far_curve(
     n_trials: int,
     transits_per_trial: float | None = None,
 ) -> Figure:
-    """FAR vs significance threshold.
+    """Plot the false-alarm rate (FAR) vs significance threshold.
 
-    Plots candidates per trial (log y). When ``transits_per_trial`` is given,
+    The FAR at each threshold is the fraction of trials whose maximum
+    significance exceeds it: ``(n_trials - n_candidates_per_threshold) /
+    n_trials``, plotted on a log y-axis. When ``transits_per_trial`` is given,
     also overlays candidates per transit on a twin y-axis.
+
+    :param thresholds: significance thresholds (sigma) at which the FAR is
+        evaluated.
+    :param n_candidates_per_threshold: per-threshold count of trials whose
+        maximum significance is at or below that threshold, e.g. from
+        ``np.searchsorted(sorted_max_sigma, thresholds, side="right")``.
+    :param n_trials: total number of Monte Carlo trials used to normalise the
+        FAR.
+    :param transits_per_trial: number of sky transits per trial. When
+        positive, adds a twin y-axis showing the FAR rescaled to candidates
+        per transit.
+    :return: the FAR-vs-threshold figure.
     """
     thr = np.asarray(thresholds, dtype=float)
     far = (n_trials - np.asarray(n_candidates_per_threshold, dtype=float)) / float(
