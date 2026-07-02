@@ -215,11 +215,11 @@ def main() -> None:
     )
     fig = plot_far_curve(
         thresholds=args.thresholds,
-        n_candidates_per_threshold=n_candidates_per_threshold,
+        n_below_threshold=n_candidates_per_threshold,
         n_trials=len(sorted_max_sigma),
+        transits_per_trial=header_meta["NTRANSITS"],
     )
 
-    fig.tight_layout()
     out = args.outdir / f"far_curve_ntrials_{len(sorted_max_sigma)}.png"
     fig.savefig(out, dpi=300, bbox_inches="tight")
     logger.info(f"Saved {out}")

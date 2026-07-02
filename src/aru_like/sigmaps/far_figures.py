@@ -22,8 +22,7 @@ def plot_far_curve(
     transits_per_trial: float | None = None,
     mark_thresholds: list[float] | None = None,
     show_ci: bool = True,
-    ax: Axes | None = None,
-) -> tuple[Figure, Axes]:
+) -> Figure:
     """Plot the false-alarm rate (FAR) vs significance threshold.
 
     Assumes one test statistic per trial (e.g. the maximum ARU significance
@@ -65,7 +64,7 @@ def plot_far_curve(
     far = n_exceed / n_trials
     mc_floor = 1.0 / n_trials
 
-    fig, ax = (ax.figure, ax) if ax is not None else plt.subplots(figsize=(7, 5))
+    fig, ax = plt.subplots(figsize=(7, 5))
 
     ax.plot(
         thr,
@@ -133,7 +132,7 @@ def plot_far_curve(
         ax2.tick_params(axis="y", labelsize=12)
 
     fig.tight_layout()
-    return fig, ax
+    return fig
 
 
 def plot_max_significance_distribution(
