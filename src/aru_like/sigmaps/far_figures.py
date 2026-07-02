@@ -4,7 +4,9 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from scipy import stats
 from scipy.stats import norm
 
 from ..logging import get_logger
@@ -14,41 +16,114 @@ logger = get_logger(__name__)
 
 
 def plot_far_curve(
-    thresholds: list[float],
-    n_candidates_per_threshold: list[int],
+    thresholds: ndarrf64,
+    n_below_threshold: ndarrf64,
     n_trials: int,
     transits_per_trial: float | None = None,
-) -> Figure:
+    mark_thresholds: list[float] | None = None,
+    show_ci: bool = True,
+    ax: Axes | None = None,
+) -> tuple[Figure, Axes]:
     """Plot the false-alarm rate (FAR) vs significance threshold.
 
-    The FAR at each threshold is the fraction of trials whose maximum
-    significance exceeds it: ``(n_trials - n_candidates_per_threshold) /
-    n_trials``, plotted on a log y-axis. When ``transits_per_trial`` is given,
-    also overlays candidates per transit on a twin y-axis.
+    Assumes one test statistic per trial (e.g. the maximum ARU significance
+    found anywhere in a single Monte Carlo realization of the null
+    hypothesis), so trials are i.i.d. and binomial statistics on the FAR are
+    valid without an effective-trials correction.
 
     :param thresholds: significance thresholds (sigma) at which the FAR is
-        evaluated.
-    :param n_candidates_per_threshold: per-threshold count of trials whose
-        maximum significance is at or below that threshold, e.g. from
+        evaluated. Must be strictly increasing.
+    :param n_below_threshold: per-threshold count of trials whose maximum
+        significance is at or below that threshold, e.g. from
         ``np.searchsorted(sorted_max_sigma, thresholds, side="right")``.
     :param n_trials: total number of Monte Carlo trials used to normalise the
-        FAR.
+        FAR; also the binomial sample size for the confidence band.
     :param transits_per_trial: number of sky transits per trial. When
         positive, adds a twin y-axis showing the FAR rescaled to candidates
         per transit.
-    :return: the FAR-vs-threshold figure.
+    :param mark_thresholds: optional sigma values to mark with vertical
+        reference lines (e.g. an analysis's adopted detection threshold).
+    :param show_ci: overlay a 68% Wilson score confidence band on the
+        empirical FAR, using ``n_trials`` as the binomial sample size.
+    :param ax: existing axes to draw on. A new figure/axes is created if
+        omitted.
+    :return: the ``(figure, axes)`` pair.
     """
     thr = np.asarray(thresholds, dtype=float)
-    far = (n_trials - np.asarray(n_candidates_per_threshold, dtype=float)) / float(
-        n_trials
+    n_below = np.asarray(n_below_threshold, dtype=float)
+    if thr.shape != n_below.shape:
+        raise ValueError(
+            f"thresholds and n_below_threshold must match shapes, got "
+            f"{thr.shape} vs {n_below.shape}"
+        )
+    if np.any(np.diff(thr) <= 0):
+        raise ValueError("thresholds must be strictly increasing")
+    if n_trials <= 0:
+        raise ValueError("n_trials must be positive")
+
+    n_exceed = n_trials - n_below
+    far = n_exceed / n_trials
+    mc_floor = 1.0 / n_trials
+
+    fig, ax = (ax.figure, ax) if ax is not None else plt.subplots(figsize=(7, 5))
+
+    ax.plot(
+        thr,
+        np.clip(far, mc_floor, None),
+        "-",
+        color="#0072B2",
+        linewidth=2,
+        label="Empirical (MC)",
     )
 
-    fig, ax = plt.subplots(figsize=(7, 5))
-    ax.semilogy(thr, np.clip(far, 1e-12, None), "o-", color="#0072B2", linewidth=2)
+    if show_ci:
+        # Wilson score interval, valid even as far -> 0 (unlike normal approx).
+        z = 1.0  # ~68% CI
+        p = far
+        denom = 1 + z**2 / n_trials
+        centre = (p + z**2 / (2 * n_trials)) / denom
+        halfwidth = (
+            z * np.sqrt(p * (1 - p) / n_trials + z**2 / (4 * n_trials**2)) / denom
+        )
+        lo = np.clip(centre - halfwidth, mc_floor, None)
+        hi = np.clip(centre + halfwidth, mc_floor, None)
+        ax.fill_between(
+            thr, lo, hi, color="#0072B2", alpha=0.2, linewidth=0, label="68% Wilson CI"
+        )
+
+    ax.axhspan(0, mc_floor, color="grey", alpha=0.15, linewidth=0)
+    ax.text(
+        thr[0],
+        mc_floor,
+        " below MC resolution",
+        va="bottom",
+        ha="left",
+        fontsize=8,
+        color="grey",
+    )
+
+    ax.plot(thr, stats.norm.sf(thr), linestyle="--", color="black", label="Gaussian")
+
+    for m in mark_thresholds or ():
+        ax.axvline(m, color="red", ls=":", lw=1, alpha=0.7)
+        ax.text(
+            m + 0.05,
+            0.5,
+            rf"${m:g}\sigma$",
+            color="red",
+            fontsize=8,
+            rotation=90,
+            va="top",
+            transform=ax.get_xaxis_transform(),
+        )
+
+    ax.set_yscale("log")
     ax.set_xlabel(r"Significance threshold $(\sigma)$", fontsize=14)
     ax.set_ylabel("Per-trial False Alarm Rate", fontsize=14)
+    ax.set_ylim(mc_floor * 0.5, 1.5)
     ax.grid(True, which="both", alpha=0.3)
     ax.tick_params(axis="both", labelsize=12)
+    ax.legend(fontsize=10)
 
     if transits_per_trial is not None and transits_per_trial > 0:
         ax2 = ax.twinx()
@@ -56,7 +131,9 @@ def plot_far_curve(
         ax2.set_ylim(np.asarray(ax.get_ylim()) / transits_per_trial)
         ax2.set_ylabel("Candidates per transit", fontsize=14)
         ax2.tick_params(axis="y", labelsize=12)
-    return fig
+
+    fig.tight_layout()
+    return fig, ax
 
 
 def plot_max_significance_distribution(
