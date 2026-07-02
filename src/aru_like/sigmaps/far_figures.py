@@ -25,12 +25,14 @@ def plot_far_curve(
     also overlays candidates per transit on a twin y-axis.
     """
     thr = np.asarray(thresholds, dtype=float)
-    far = np.asarray(n_candidates_per_threshold, dtype=float) / float(n_trials)
+    far = (n_trials - np.asarray(n_candidates_per_threshold, dtype=float)) / float(
+        n_trials
+    )
 
     fig, ax = plt.subplots(figsize=(7, 5))
     ax.semilogy(thr, np.clip(far, 1e-12, None), "o-", color="#0072B2", linewidth=2)
     ax.set_xlabel(r"Significance threshold $(\sigma)$", fontsize=14)
-    ax.set_ylabel("Candidates per trial", fontsize=14)
+    ax.set_ylabel("Per-trial False Alarm Rate", fontsize=14)
     ax.grid(True, which="both", alpha=0.3)
     ax.tick_params(axis="both", labelsize=12)
 
