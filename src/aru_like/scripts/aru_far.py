@@ -178,7 +178,7 @@ def main() -> None:
                     f"PSF radius not found in response file for bin '{bin_id}'. "
                     f"Available keys: {list(_radii_from_response)[:10]}"
                 )
-            psf_radii_rad[bin_id] = _radii_from_response[key][all_dec_bins]
+            psf_radii_rad[bin_id] = _radii_from_response[key][all_dec_bins]  # ty:ignore[invalid-assignment, not-subscriptable]
 
     header_meta = {
         "STARTMJD": float(metadata["startmjd"]),
