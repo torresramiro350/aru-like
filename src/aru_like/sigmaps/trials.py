@@ -33,12 +33,7 @@ from ..logging import get_logger
 from ..processing import get_exp_counts_map
 from ..smoothing import smooth_map
 from ..typing import MaptreeContainer, ndarrf64
-from .ts_and_sig_maps import (
-    get_loglike_map,
-    get_significance_map,
-    get_ts_map,
-    save_skymap,
-)
+from .ts_and_sig_maps import get_loglike_map, get_significance_map, save_skymap
 
 logger = get_logger(__name__)
 
@@ -173,29 +168,41 @@ def ts_and_sig_from_data(
     :param disable_progress: suppress tqdm progress bars when ``True``.
     :return: ``(ts_map, sig_map)`` as HEALPix sky maps.
     """
-    null_maptree: dict[str, ndarrf64] = collections.OrderedDict()
-    alt_maptree: dict[str, ndarrf64] = collections.OrderedDict()
+
+    eff_bin_list = low_fhit_bins + [high_fhit_bins[0]]
+    in_fov = null_hypothesis_maptree[high_fhit_bins[0]] != hp.UNSEEN
 
     # NOTE: the boundaries of bin combination is bound to change depending on the
     # level of statistics
+    low_fhit_null_log_like = np.zeros_like(
+        null_hypothesis_maptree[low_fhit_bins[0]], dtype=float
+    )
+
+    low_fhit_alt_log_like = np.zeros_like(
+        null_hypothesis_maptree[low_fhit_bins[0]], dtype=float
+    )
+
     for bin_id in tqdm(
         low_fhit_bins,
         total=len(low_fhit_bins),
         desc="Computing log-likelihood maps (low)",
         disable=disable_progress,
     ):
-        null_maptree[bin_id], alt_maptree[bin_id] = get_loglike_map(
+        null_hyp, alt_hyp = get_loglike_map(
             null_hypothesis_maptree[bin_id], alternative_hypothesis_maptree[bin_id]
         )
+        low_fhit_null_log_like[in_fov] += null_hyp[in_fov]
+        low_fhit_alt_log_like[in_fov] += alt_hyp[in_fov]
 
-    combined_high_fhit_null_map = np.zeros_like(
+    low_fhit_null_log_like[~in_fov] = hp.UNSEEN
+    low_fhit_alt_log_like[~in_fov] = hp.UNSEEN
+
+    combined_high_fhit_exp_map = np.zeros_like(
         null_hypothesis_maptree[high_fhit_bins[0]], dtype=float
     )
-    combined_high_fhit_alt_map = np.zeros_like(
+    combined_high_fhit_obs_map = np.zeros_like(
         null_hypothesis_maptree[high_fhit_bins[0]], dtype=float
     )
-
-    in_fov = null_hypothesis_maptree[high_fhit_bins[0]] != hp.UNSEEN
 
     for bin_id in tqdm(
         high_fhit_bins,
@@ -206,20 +213,25 @@ def ts_and_sig_from_data(
         # NOTE: High fHit bins tend to contribute less than a degree of freedom because
         # of low statistics. Since each skymap has been shown to be completely
         # independent, it is possible to combine them with a simple summation.
-        combined_high_fhit_null_map[in_fov] += null_hypothesis_maptree[bin_id][in_fov]
-        combined_high_fhit_alt_map[in_fov] += alternative_hypothesis_maptree[bin_id][
+        combined_high_fhit_exp_map[in_fov] += null_hypothesis_maptree[bin_id][in_fov]
+        combined_high_fhit_obs_map[in_fov] += alternative_hypothesis_maptree[bin_id][
             in_fov
         ]
 
     # out-of-FOV pixels were never accumulated — restore the sentinel
-    combined_high_fhit_null_map[~in_fov] = hp.UNSEEN
-    combined_high_fhit_alt_map[~in_fov] = hp.UNSEEN
+    combined_high_fhit_exp_map[~in_fov] = hp.UNSEEN
+    combined_high_fhit_obs_map[~in_fov] = hp.UNSEEN
 
-    (null_maptree[high_fhit_bins[0]], alt_maptree[high_fhit_bins[0]]) = get_loglike_map(
-        combined_high_fhit_null_map, combined_high_fhit_alt_map
+    high_fhit_null_hyp, high_fhit_alt_hyp = get_loglike_map(
+        combined_high_fhit_exp_map, combined_high_fhit_obs_map
     )
-    eff_bin_list = low_fhit_bins + [high_fhit_bins[0]]
-    ts_map = get_ts_map(null_maptree, alt_maptree, eff_bin_list, disable_progress)
+
+    ts_map = np.zeros_like(high_fhit_null_hyp)
+    ts_map[in_fov] = -2 * (
+        (low_fhit_null_log_like[in_fov] + high_fhit_null_hyp[in_fov])
+        - (low_fhit_alt_log_like[in_fov] + high_fhit_alt_hyp[in_fov])
+    )
+    ts_map[~in_fov] = hp.UNSEEN
     dof = ndof_eff if ndof_eff is not None else len(eff_bin_list)
     sig_map = get_significance_map(ts_map, ndof_eff=dof)
 
