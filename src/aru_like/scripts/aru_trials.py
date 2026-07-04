@@ -195,8 +195,6 @@ def main() -> None:
         "NSIDE": int(metadata["nside"]),
     }
 
-    name = args.expected_counts_map.stem
-
     logger.info(f"Running {args.n_trials} ARU trials")
     per_trial = run_aru_trials(
         original_exp_maptree=original_exp_maptree,
@@ -212,7 +210,11 @@ def main() -> None:
         outdir_trial_maps=args.outdir if args.save_maps else None,
     )
 
-    out_path = args.outdir / f"aru_trials_{name}.fits"
+    out_path = (
+        args.outdir / f"aru_bkg_only_ntrials_{args.n_trials}.fits"
+        if src_inj_exp_maptree is None
+        else args.outdir / f"aru_src_inject_ntrials_{args.n_trials}.fits"
+    )
     per_trial.write(out_path, format="fits", overwrite=True)
     logger.info(f"Saved {out_path}")
 
