@@ -35,12 +35,8 @@ from aru_like.maptrees import (
     load_maptree_data,
     load_maptree_metadata,
 )
-from aru_like.response import (
-    get_all_dec_bins,
-    get_psf_containment_radii,
-    get_psf_containment_radii_single_dec_bin,
-)
-from aru_like.sigmaps import display_trial_distribution, run_aru_trials
+from aru_like.response import get_all_dec_bins, get_psf_containment_radii
+from aru_like.sigmaps import plot_max_significance_distribution, run_aru_trials
 from aru_like.typing.types_catalog import MaptreeMetadataContainer, ndarrf64
 
 logger = get_logger(__name__)
@@ -225,7 +221,7 @@ def main() -> None:
         f"p99={np.percentile(max_sigmas, 99):.3f}"
     )
 
-    fig = display_trial_distribution(per_trial["max_sigma"])
+    fig = plot_max_significance_distribution(max_sigmas, threshold_lines=(5, 6))
     fig.savefig(args.outdir / "aru_trials_distribution.png", dpi=300)
 
     logger.info("Done")
