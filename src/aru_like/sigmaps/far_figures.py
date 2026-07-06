@@ -171,8 +171,8 @@ def plot_far_curve(
 
 def plot_max_significance_distribution(
     max_sigmas: ndarrf64,
-    threshold_lines: tuple[float, ...] = (4.0, 5.0, 6.0, 7.0),
     cl: float = 0.95,
+    threshold_lines: tuple[float, ...] | None = None,
 ) -> Figure:
     """Histogram and empirical survival function of the brightest per-trial
     candidate significance.
@@ -194,6 +194,7 @@ def plot_max_significance_distribution(
     :raises ValueError: if ``max_sigmas`` has no finite entries.
     :return: a matplotlib ``figure`` with the two panels described above.
     """
+
     finite = max_sigmas[np.isfinite(max_sigmas)]
     if finite.size == 0:
         logger.warning("plot_max_significance_distribution: no finite values")
@@ -206,25 +207,26 @@ def plot_max_significance_distribution(
     ecdf = stats.ecdf(finite)
     sf = ecdf.sf
 
-    for t in threshold_lines:
-        logger.info(
-            f"Survival probability for significance above {t:g} sigma is "
-            f"{sf.evaluate(t):.3e}"
-        )
-
     ax[0].stairs(hist, edges, fill=True, color="#56B4E9", label="Bkg Fluctuations")
     ax[0].stairs(hist, edges, color="#009E73", linewidth=2.0, linestyle="-")
-    for t in threshold_lines:
-        ax[0].axvline(t, color="#D55E00", linestyle="--", linewidth=1.2, alpha=0.6)
-        ax[0].text(
-            t,
-            ax[0].get_ylim()[1] * 0.95,
-            f"{t:g}",
-            color="#D55E00",
-            ha="center",
-            va="top",
-            fontsize=10,
-        )
+
+    if threshold_lines is not None:
+        for t in threshold_lines:
+            logger.info(
+                f"Survival probability for significance above {t:g} sigma is "
+                f"{sf.evaluate(t):.3e}"
+            )
+            ax[0].axvline(t, color="#D55E00", linestyle="--", linewidth=1.2, alpha=0.6)
+            ax[0].text(
+                t,
+                ax[0].get_ylim()[1] * 0.95,
+                f"{t:g}",
+                color="#D55E00",
+                ha="center",
+                va="top",
+                fontsize=10,
+            )
+
     ax[0].set_xlabel(r"Max. $\sigma_{\rm ARU}$")
     ax[0].set_ylabel("Density")
     ax[0].legend(fontsize=9)

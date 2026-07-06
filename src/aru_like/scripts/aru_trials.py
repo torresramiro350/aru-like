@@ -131,6 +131,13 @@ def main() -> None:
         help="Write per-trial TS and significance sky maps to --outdir. "
         "Produces 2 × n_trials gzip-compressed FITS files.",
     )
+    parser.add_argument(
+        "--cl",
+        default=0.90,
+        dest="confidence_level",
+        help="Specify the confidence level of survival function as function of maximum significance. "
+        "Must be in the range of [0, 1]",
+    )
 
     args = parser.parse_args()
     args.outdir.mkdir(parents=True, exist_ok=True)
@@ -221,7 +228,9 @@ def main() -> None:
         f"p99={np.percentile(max_sigmas, 99):.3f}"
     )
 
-    fig = plot_max_significance_distribution(max_sigmas, threshold_lines=(5, 6))
+    fig = plot_max_significance_distribution(
+        max_sigmas, cl=args.cl, threshold_lines=(5, 6)
+    )
     fig.savefig(args.outdir / "aru_trials_distribution.png", dpi=300)
 
     logger.info("Done")
