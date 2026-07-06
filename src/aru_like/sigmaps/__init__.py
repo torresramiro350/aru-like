@@ -1,10 +1,10 @@
 from .blind_search import blind_search, blind_search_on_array
 from .far_figures import (
-    plot_efficiency_vs_flux,
     plot_far_curve,
     plot_max_significance_distribution,
     plot_null_sig_distribution,
-    plot_position_recovery,
+    # plot_position_recovery,
+    # plot_efficiency_vs_flux,
 )
 from .trials import (
     build_exp_counts_maptree,
@@ -42,5 +42,8 @@ __all__ = [
     "run_aru_trials",
     "ts_and_sig_from_data",
     "display_trial_distribution",
+    "plot_far_curve",
+    "plot_max_significance_distribution",
+    "plot_null_sig_distribution",
     "save_skymap",
 ]
