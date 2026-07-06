@@ -29,6 +29,7 @@ from .ts_and_sig_maps import (
 __all__ = [
     "display_sig_dist",
     "blind_search",
+    "blind_search_on_array",
     "build_exp_counts_maptree",
     "smooth_maptree",
     "sample_null_data",
@@ -39,6 +40,7 @@ __all__ = [
     "get_significance_map",
     "get_ts_map",
     "get_ts_map_fava",
+    "poisson_sample_data",
     "run_aru_trials",
     "ts_and_sig_from_data",
     "display_trial_distribution",
