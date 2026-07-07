@@ -34,25 +34,75 @@ class TestGetLoglikeMap:
         assert null[1] == hp.UNSEEN and alt[1] == hp.UNSEEN
 
 
+def _bin(data, bkg):
+    return {"data": np.array(data, dtype=np.float64), "bkg": np.array(bkg, dtype=np.float64)}
+
+
 class TestGetTsMap:
-    def test_ts_zero_when_alt_equals_null(self):
-        null_maps = {"a": np.array([1.0, 2.0]), "b": np.array([3.0, 4.0])}
-        alt_maps = {"a": np.array([1.0, 2.0]), "b": np.array([3.0, 4.0])}
-        ts = get_ts_map(null_maps, alt_maps, ["a", "b"], disable_progress=True)
+    def test_ts_zero_when_obs_equals_expected(self):
+        # exp = ltdata * stbkg / ltbkg = 10 * 2 / 4 = 5, matches stdata -> TS = 0
+        short_term_maptree = {"a": _bin(data=[5.0, 5.0], bkg=[2.0, 2.0])}
+        long_term_maptree = {"a": _bin(data=[10.0, 10.0], bkg=[4.0, 4.0])}
+        ts = get_ts_map(
+            short_term_maptree, long_term_maptree, ["a"], [], disable_progress=True
+        )
         np.testing.assert_allclose(ts, 0.0)
 
-    def test_sums_over_bins(self):
-        null_maps = {"a": np.array([1.0]), "b": np.array([2.0])}
-        alt_maps = {"a": np.array([3.0]), "b": np.array([5.0])}
-        ts_a = get_ts_map(null_maps, alt_maps, ["a"], disable_progress=True)
-        ts_ab = get_ts_map(null_maps, alt_maps, ["a", "b"], disable_progress=True)
-        assert ts_a[0] == pytest.approx(-2 * (1.0 - 3.0))
-        assert ts_ab[0] == pytest.approx(-2 * ((1.0 + 2.0) - (3.0 + 5.0)))
+    def test_sums_over_low_bins(self):
+        short_term_maptree = {
+            "a": _bin(data=[7.0], bkg=[2.0]),
+            "b": _bin(data=[15.0], bkg=[3.0]),
+        }
+        long_term_maptree = {
+            "a": _bin(data=[10.0], bkg=[4.0]),
+            "b": _bin(data=[20.0], bkg=[5.0]),
+        }
+        null_a, alt_a = get_loglike_map(np.array([5.0]), np.array([7.0]))
+        null_b, alt_b = get_loglike_map(np.array([12.0]), np.array([15.0]))
 
-    def test_unseen_preserved_from_first_bin(self):
-        null_maps = {"a": np.array([hp.UNSEEN, 2.0])}
-        alt_maps = {"a": np.array([hp.UNSEEN, 5.0])}
-        ts = get_ts_map(null_maps, alt_maps, ["a"], disable_progress=True)
+        ts_a = get_ts_map(
+            short_term_maptree, long_term_maptree, ["a"], [], disable_progress=True
+        )
+        ts_ab = get_ts_map(
+            short_term_maptree, long_term_maptree, ["a", "b"], [], disable_progress=True
+        )
+        assert ts_a[0] == pytest.approx(-2 * (null_a[0] - alt_a[0]))
+        assert ts_ab[0] == pytest.approx(
+            -2 * ((null_a[0] + null_b[0]) - (alt_a[0] + alt_b[0]))
+        )
+
+    def test_high_bins_combined_before_loglike(self):
+        # low bin "a" contributes zero TS (obs == expected), isolating the high-bin
+        # combination logic: high bins' expected/observed counts are summed *before*
+        # the log-likelihood is taken, matching the old FAVA high-fhit handling.
+        short_term_maptree = {
+            "a": _bin(data=[5.0], bkg=[2.0]),
+            "b": _bin(data=[6.0], bkg=[2.0]),
+            "c": _bin(data=[3.0], bkg=[1.0]),
+        }
+        long_term_maptree = {
+            "a": _bin(data=[10.0], bkg=[4.0]),
+            "b": _bin(data=[10.0], bkg=[5.0]),
+            "c": _bin(data=[8.0], bkg=[4.0]),
+        }
+        # exp_b = 10*2/5 = 4, exp_c = 8*1/4 = 2 -> combined exp = 6, combined obs = 9
+        expected_null, expected_alt = get_loglike_map(np.array([6.0]), np.array([9.0]))
+
+        ts = get_ts_map(
+            short_term_maptree,
+            long_term_maptree,
+            ["a"],
+            ["b", "c"],
+            disable_progress=True,
+        )
+        assert ts[0] == pytest.approx(-2 * (expected_null[0] - expected_alt[0]))
+
+    def test_unseen_preserved_from_first_low_bin(self):
+        short_term_maptree = {"a": _bin(data=[hp.UNSEEN, 5.0], bkg=[2.0, 2.0])}
+        long_term_maptree = {"a": _bin(data=[10.0, 10.0], bkg=[4.0, 4.0])}
+        ts = get_ts_map(
+            short_term_maptree, long_term_maptree, ["a"], [], disable_progress=True
+        )
         assert ts[0] == hp.UNSEEN
         assert ts[1] != hp.UNSEEN
 
