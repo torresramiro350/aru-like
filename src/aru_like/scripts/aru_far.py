@@ -103,10 +103,11 @@ def main() -> None:
         "--n-trials", type=int, default=1000, help="Number of null realizations."
     )
     parser.add_argument(
-        "--thresholds",
+        "--threshold-boundaries",
+        dest="thresholds",
         type=float,
-        nargs="+",
-        default=[3.0, 4.0, 5.0, 6.0, 7.0],
+        nargs=2,
+        default=[2, 6],
         help="Significance thresholds for the FAR curve.",
     )
     parser.add_argument(
@@ -207,13 +208,12 @@ def main() -> None:
     logger.info(f"Saved {out_path}")
 
     # search for trials about threshold
+    thresholds = np.linspace(args.thresholds[0], args.thresholds[1], 200)
     sorted_max_sigma = np.sort(np.asarray(per_trial["max_sigma"]))
-    n_candidates_per_threshold = np.searchsorted(
-        sorted_max_sigma, args.thresholds, side="right"
-    )
+    below_threshold = np.searchsorted(sorted_max_sigma, thresholds, side="right")
     fig = plot_far_curve(
-        thresholds=args.thresholds,
-        n_below_threshold=n_candidates_per_threshold,
+        thresholds=thresholds,
+        n_below_threshold=below_threshold,
         n_trials=len(sorted_max_sigma),
         transits_per_trial=header_meta["NTRANSITS"],
     )
