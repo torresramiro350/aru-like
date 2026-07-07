@@ -6,6 +6,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.stats import chi2, norm, poisson
 
+from aru_like.processing.skymap_processing import get_exp_counts_map
+
 from ..color_palette import gamma_color_map
 from ..logging import get_logger, setup_logging
 from ..typing import ndarrf64
@@ -51,9 +53,10 @@ def get_loglike_map(
 
 
 def get_ts_map(
-    null_hyp_maps: dict[str, ndarrf64],
-    alt_hyp_maps: dict[str, ndarrf64],
-    analysis_bins: list[str],
+    short_term_maptree: dict[str, dict[str, ndarrf64]],
+    long_term_maptree: dict[str, dict[str, ndarrf64]],
+    low_bins: list[str],
+    high_bins: list[str],
     disable_progress: bool = False,
 ) -> ndarrf64:
     """Compute the per-pixel test statistic (TS) map as a log-likelihood ratio over all
@@ -69,31 +72,74 @@ def get_ts_map(
     that the data favour the alternative (flaring) hypothesis over the null (steady
     emission) hypothesis.  Out-of-FOV pixels (``hp.UNSEEN``) are preserved.
 
-    :param null_hyp_maps: per-bin null-hypothesis log-likelihood maps keyed by bin id
-    :param alt_hyp_maps: per-bin alternative-hypothesis log-likelihood maps keyed by bin id
-    :param analysis_bins: ordered list of bin ids to sum over
+    Low-fhit bins are each processed individually.  High-fhit bins (low statistics) are
+    summed into a single combined map before their log-likelihood is computed, then added
+    to the running total alongside the low-fhit bins.
+
+    :param short_term_maptree: per-bin short-term ``{"data": .., "bkg": ..}`` maps keyed by
+        bin id
+    :param long_term_maptree: per-bin long-term ``{"data": .., "bkg": ..}`` maps keyed by
+        bin id
+    :param low_bins: ordered list of low-fhit bin ids, processed individually
+    :param high_bins: ordered list of high-fhit bin ids, combined into one map before use
+    :param disable_progress: disable the tqdm progress bars
     :return: TS map with ``hp.UNSEEN`` for out-of-FOV pixels
     """
     from tqdm import tqdm
 
-    valid = null_hyp_maps[analysis_bins[0]] != hp.UNSEEN
+    valid = short_term_maptree[low_bins[0]]["data"] != hp.UNSEEN
 
-    null_hyp_tot = np.zeros_like(null_hyp_maps[analysis_bins[0]])
-    alt_hyp_tot = np.zeros_like(null_hyp_maps[analysis_bins[0]])
+    null_hyp_map_tot = np.zeros_like(short_term_maptree[low_bins[0]]["data"])
+    alt_hyp_map_tot = np.zeros_like(null_hyp_map_tot)
 
-    for binid in tqdm(
-        analysis_bins,
-        total=len(analysis_bins),
-        desc="Evaluating TS",
+    for bin_id in tqdm(
+        low_bins,
+        total=len(low_bins),
+        desc="Estimating log-likelihood maps (low bins)",
         disable=disable_progress,
     ):
-        null_hyp_tot[valid] += null_hyp_maps[binid][valid]
-        alt_hyp_tot[valid] += alt_hyp_maps[binid][valid]
+        exp_counts_map = get_exp_counts_map(
+            ltdata=long_term_maptree[bin_id]["data"],
+            ltbkg=long_term_maptree[bin_id]["bkg"],
+            stbkg=short_term_maptree[bin_id]["bkg"],
+        )
+        bin_null_map, bin_alt_map = get_loglike_map(
+            expected_obs_map=exp_counts_map,
+            short_term_map=short_term_maptree[bin_id]["data"],
+        )
+        null_hyp_map_tot[valid] += bin_null_map[valid]
+        alt_hyp_map_tot[valid] += bin_alt_map[valid]
 
-    llratio: ndarrf64 = np.full_like(
-        null_hyp_maps[analysis_bins[0]], fill_value=hp.UNSEEN
+    combined_high_fhit_exp_map = np.zeros_like(null_hyp_map_tot, dtype=float)
+    combined_high_fhit_obs_map = np.zeros_like(null_hyp_map_tot, dtype=float)
+
+    for bin_id in tqdm(
+        high_bins,
+        total=len(high_bins),
+        desc="Computing log-likelihood maps (high)",
+        disable=disable_progress,
+    ):
+        # NOTE: High fHit bins tend to contribute less than a degree of freedom because
+        # of low statistics. Since each skymap has been shown to be completely
+        # independent, it is possible to combine them with a simple summation.
+        exp_counts_map = get_exp_counts_map(
+            ltdata=long_term_maptree[bin_id]["data"],
+            ltbkg=long_term_maptree[bin_id]["bkg"],
+            stbkg=short_term_maptree[bin_id]["bkg"],
+        )
+        combined_high_fhit_exp_map[valid] += exp_counts_map[valid]
+        combined_high_fhit_obs_map[valid] += short_term_maptree[bin_id]["data"][valid]
+
+    high_fhit_null_log, high_fhit_alt_log = get_loglike_map(
+        expected_obs_map=combined_high_fhit_exp_map,
+        short_term_map=combined_high_fhit_obs_map,
     )
-    llratio[valid] = -2 * (null_hyp_tot[valid] - alt_hyp_tot[valid])
+    null_hyp_map_tot[valid] += high_fhit_null_log[valid]
+    alt_hyp_map_tot[valid] += high_fhit_alt_log[valid]
+
+    llratio = np.zeros_like(high_fhit_null_log)
+    llratio[valid] = -2 * (null_hyp_map_tot[valid] - alt_hyp_map_tot[valid])
+    llratio[~valid] = hp.UNSEEN
 
     return llratio
 
