@@ -10,16 +10,13 @@ Worflow
 """
 
 import argparse
-import collections
 from pathlib import Path
 
 import healpy as hp
-import numpy as np
-from tqdm import tqdm
 
 from aru_like.logging import get_logger
 from aru_like.maptrees import load_exposure_map
-from aru_like.processing import get_exp_counts_map, get_exp_counts_map_from_exposure
+from aru_like.processing import get_exp_counts_map_from_exposure
 from aru_like.sigmaps import (
     display_sig_dist,
     display_sig_map,
@@ -33,7 +30,6 @@ from aru_like.sigmaps import (
 )
 from aru_like.smoothing import read_smoothed_map
 from aru_like.smoothing.save_smoothed_map import read_smoothed_map_energy
-from aru_like.typing import ndarrf64
 
 logger = get_logger(__name__)
 
