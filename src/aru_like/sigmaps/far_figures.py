@@ -6,6 +6,8 @@ from matplotlib.figure import Figure
 from scipy import stats
 from scipy.stats import norm
 
+from aru_like.typing.types_catalog import ndarri64
+
 from ..logging import get_logger
 from ..typing import ndarrf64
 
@@ -14,7 +16,7 @@ logger = get_logger(__name__)
 
 def plot_far_curve(
     thresholds: ndarrf64,
-    n_below_threshold: ndarrf64,
+    n_below_threshold: ndarri64,
     n_trials: int,
     transits_per_trial: float | None = None,
     mark_thresholds: list[float] | None = None,
