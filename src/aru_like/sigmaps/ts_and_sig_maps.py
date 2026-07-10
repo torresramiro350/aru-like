@@ -4,7 +4,8 @@ import healpy as hp
 import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
 import numpy as np
-from scipy.stats import chi2, norm, poisson
+from scipy.special import gammaln, xlogy
+from scipy.stats import chi2, norm
 
 from aru_like.processing.skymap_processing import get_exp_counts_map
 
@@ -42,12 +43,14 @@ def get_loglike_map(
     null_hypothesis = np.full_like(short_term_map, fill_value=hp.UNSEEN)
     alternative_hypothesis = np.full_like(null_hypothesis, fill_value=hp.UNSEEN)
 
-    null_hypothesis[~mask] = np.log(
-        poisson.pmf(short_term_map[~mask], expected_obs_map[~mask])
-    )
-    alternative_hypothesis[~mask] = np.log(
-        poisson.pmf(short_term_map[~mask], short_term_map[~mask])
-    )
+    k = short_term_map[~mask]
+    mu = expected_obs_map[~mask]
+    log_fact_k = gammaln(k + 1.0)
+
+    # xlogy(k, mu) returns 0 when k == 0, even if mu == 0, matching the
+    # k*log(mu) -> 0 limit and avoiding the 0 * -inf = nan case pmf-then-log hits.
+    null_hypothesis[~mask] = xlogy(k, mu) - mu - log_fact_k
+    alternative_hypothesis[~mask] = xlogy(k, k) - k - log_fact_k
 
     return null_hypothesis, alternative_hypothesis
 
