@@ -10,6 +10,7 @@ __pycache__/
 *.envrc
 *.env
 build/
+source/api/
 dist/
 wheels/
 .zed/

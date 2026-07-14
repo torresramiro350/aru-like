@@ -8,12 +8,11 @@ authors = [
   { name = "Ramiro Torres-Escobedo", email = "rtorrese@proton.me" },
   { name = "Sergio Hernandez Cadena", email = "skerzot@gmail.com" },
 ]
-dependencies = ["pytest"]
 
 [project.scripts]
 arublind = "aru_like.scripts.aru_blind_search:main"
-arutrials = "aru_like.scripts.aru_trials:main"
 arumap = "aru_like.scripts.aru_sigmaps:main"
+arutrials = "aru_like.scripts.aru_trials:main"
 smoothedmap = "aru_like.scripts.map_smoothing:main"
 
 [build-system]
@@ -27,9 +26,9 @@ version = "0.1.0"
 preview = ["pixi-build"]
 
 [tool.pixi.pypi-dependencies]
-numpy = "*"
-scipy = "*"
 uv = ">=0.11.16, <0.12"
+esbonio = ">=2.1.0,<3"
+pytest = ">=8.3.0,<9"
 
 [tool.pixi.dependencies]
 scikit-build-core = ">=0.12.1,<0.13"
@@ -53,11 +52,12 @@ rich = ">=15.0.0,<16"
 sphinx = ">=9.1.0,<10"
 reproject = ">=0.19.0,<0.20"
 photutils = ">=3.0.0,<4"
+numpy = ">=2.5.1,<3"
+scipy = ">=1.18.0,<2"
 
 [tool.pixi.feature.dev.dependencies]
 ruff = ">=0.15.14,<0.16"
 ty = ">=0.0.39,<0.0.40"
-pytest = ">=8.3.0,<9"
 
 [tool.pixi.tasks]
 # use packages within pixi environment to build the package
@@ -72,13 +72,20 @@ install = { cmd = "uv pip install . --no-build-isolation", depends-on = [
 ] }
 dev = { depends-on = ["build", "install"] }
 test = { cmd = "pytest src/aru_like/tests", depends-on = ["install"] }
+# docs = { cmd = "sphinx-build -b html source build/docs" }
+docs = { cmd = "sphinx-apidoc -o source/api src/aru_like && sphinx-build -b html source build/docs", depends-on = [
+  "install"
+] }
 
 [tool.pixi.environments]
 default = { features = [], solve-group = "default" }
 dev = { features = ["dev"], solve-group = "default" }
 
+[tool.pytest.ini_options]
+testpaths = ["src/aru_like/tests"]
+
 [tool.ruff]
-line-length = 88
+line-length = 90
 indent-width = 4
 
 [tool.ruff.format]
@@ -93,9 +100,6 @@ skip-magic-trailing-comma = true
 cmake.version = "CMakeLists.txt"
 cmake.build-type = "Release"
 wheel.packages = ["src/aru_like"]
-
-[tool.pytest.ini_options]
-testpaths = ["src/aru_like/tests"]
 
 [tool.ty.environment]
 python-platform = "linux"
