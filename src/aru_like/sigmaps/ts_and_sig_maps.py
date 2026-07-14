@@ -10,10 +10,9 @@ from scipy.stats import chi2, norm
 from aru_like.processing.skymap_processing import get_exp_counts_map
 
 from ..color_palette import gamma_color_map
-from ..logging import get_logger, setup_logging
+from ..logging import get_logger
 from ..typing import ndarrf64
 
-setup_logging()
 logger = get_logger(__name__)
 
 
@@ -55,6 +54,52 @@ def get_loglike_map(
     return null_hypothesis, alternative_hypothesis
 
 
+def compute_null_alt_maps(
+    obs_and_exp_bin_maps: dict[str, tuple[ndarrf64, ndarrf64]],
+    low_fhit_bins: list[str],
+    high_fhit_bins: list[str],
+) -> tuple[ndarrf64, ndarrf64]:
+    """Sum per-bin log-likelihoods into total null/alternative maps.
+
+    Shared reduction behind both :func:`get_ts_map` and
+    ``ts_and_sig_from_data``: low-fhit bins are summed individually; high-fhit
+    bins are summed into one combined ``(exp, obs)`` pair before its
+    log-likelihood is added in. Callers differ only in how the per-bin
+    ``(exp, obs)`` pairs are produced.
+
+    :param obs_and_exp_bin_maps: per-bin ``(expected_counts_map, observed_map)``
+        pairs, keyed by bin id. Must contain an entry for every id in
+        *low_fhit_bins* and *high_fhit_bins*.
+    :param low_fhit_bins: bin ids processed individually.
+    :param high_fhit_bins: bin ids combined into a single ``(exp, obs)`` pair
+        before their log-likelihood is computed.
+    :return: ``(null_loglike_tot, alt_loglike_tot)`` summed log-likelihood
+        maps, in-FOV pixels only (out-of-FOV pixels are left at ``0.0``; the
+        caller applies its own ``hp.UNSEEN`` mask).
+    """
+    valid = obs_and_exp_bin_maps[low_fhit_bins[0]][1] != hp.UNSEEN
+    null_tot = np.zeros_like(obs_and_exp_bin_maps[low_fhit_bins[0]][1], dtype=float)
+    alt_tot = np.zeros_like(null_tot)
+    for bin_id in low_fhit_bins:
+        exp_map, obs_map = obs_and_exp_bin_maps[bin_id]
+        null, alt = get_loglike_map(exp_map, obs_map)
+        null_tot[valid] += null[valid]
+        alt_tot[valid] += alt[valid]
+
+    combined_exp = np.zeros_like(null_tot)
+    combined_obs = np.zeros_like(null_tot)
+    for bin_id in high_fhit_bins:
+        exp_map, obs_map = obs_and_exp_bin_maps[bin_id]
+        combined_obs[valid] += obs_map[valid]
+        combined_exp[valid] += exp_map[valid]
+    high_null, high_alt = get_loglike_map(combined_exp, combined_obs)
+
+    null_tot[valid] += high_null[valid]
+    alt_tot[valid] += high_alt[valid]
+
+    return null_tot, alt_tot
+
+
 def get_ts_map(
     short_term_maptree: dict[str, dict[str, ndarrf64]],
     long_term_maptree: dict[str, dict[str, ndarrf64]],
@@ -75,9 +120,12 @@ def get_ts_map(
     that the data favour the alternative (flaring) hypothesis over the null (steady
     emission) hypothesis.  Out-of-FOV pixels (``hp.UNSEEN``) are preserved.
 
-    Low-fhit bins are each processed individually.  High-fhit bins (low statistics) are
-    summed into a single combined map before their log-likelihood is computed, then added
-    to the running total alongside the low-fhit bins.
+    Per-bin expected-counts maps are derived from *short_term_maptree* and
+    *long_term_maptree* via :func:`~aru_like.processing.get_exp_counts_map`,
+    then reduced to the TS map by :func:`compute_null_alt_maps`: low-fhit
+    bins are each processed individually, high-fhit bins (low statistics) are
+    summed into a single combined map before their log-likelihood is
+    computed, then added to the running total alongside the low-fhit bins.
 
     :param short_term_maptree: per-bin short-term ``{"data": .., "bkg": ..}`` maps keyed by
         bin id
@@ -92,9 +140,7 @@ def get_ts_map(
 
     valid = short_term_maptree[low_bins[0]]["data"] != hp.UNSEEN
 
-    null_hyp_map_tot = np.zeros_like(short_term_maptree[low_bins[0]]["data"])
-    alt_hyp_map_tot = np.zeros_like(null_hyp_map_tot)
-
+    obs_exp_maptree = {}
     for bin_id in tqdm(
         low_bins,
         total=len(low_bins),
@@ -106,15 +152,7 @@ def get_ts_map(
             ltbkg=long_term_maptree[bin_id]["bkg"],
             stbkg=short_term_maptree[bin_id]["bkg"],
         )
-        bin_null_map, bin_alt_map = get_loglike_map(
-            expected_obs_map=exp_counts_map,
-            short_term_map=short_term_maptree[bin_id]["data"],
-        )
-        null_hyp_map_tot[valid] += bin_null_map[valid]
-        alt_hyp_map_tot[valid] += bin_alt_map[valid]
-
-    combined_high_fhit_exp_map = np.zeros_like(null_hyp_map_tot, dtype=float)
-    combined_high_fhit_obs_map = np.zeros_like(null_hyp_map_tot, dtype=float)
+        obs_exp_maptree[bin_id] = (exp_counts_map, short_term_maptree[bin_id]["data"])
 
     for bin_id in tqdm(
         high_bins,
@@ -130,17 +168,12 @@ def get_ts_map(
             ltbkg=long_term_maptree[bin_id]["bkg"],
             stbkg=short_term_maptree[bin_id]["bkg"],
         )
-        combined_high_fhit_exp_map[valid] += exp_counts_map[valid]
-        combined_high_fhit_obs_map[valid] += short_term_maptree[bin_id]["data"][valid]
+        obs_exp_maptree[bin_id] = (exp_counts_map, short_term_maptree[bin_id]["data"])
 
-    high_fhit_null_log, high_fhit_alt_log = get_loglike_map(
-        expected_obs_map=combined_high_fhit_exp_map,
-        short_term_map=combined_high_fhit_obs_map,
+    null_hyp_map_tot, alt_hyp_map_tot = compute_null_alt_maps(
+        obs_exp_maptree, low_bins, high_bins
     )
-    null_hyp_map_tot[valid] += high_fhit_null_log[valid]
-    alt_hyp_map_tot[valid] += high_fhit_alt_log[valid]
-
-    llratio = np.zeros_like(high_fhit_null_log)
+    llratio = np.zeros_like(null_hyp_map_tot)
     llratio[valid] = -2 * (null_hyp_map_tot[valid] - alt_hyp_map_tot[valid])
     llratio[~valid] = hp.UNSEEN
 

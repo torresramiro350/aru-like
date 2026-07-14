@@ -5,7 +5,7 @@ import h5py
 import numpy as np
 from tqdm import tqdm
 
-from ..logging import get_logger, setup_logging
+from ..logging import get_logger
 from ..maptrees import (
     load_energy_map,
     load_maphd5_data,
@@ -21,7 +21,6 @@ from ..response import (
 from ..typing import MaptreeContainer, MaptreeMetadataContainer, ndarrf64
 from .top_hat_smoothing import smooth_map
 
-setup_logging()
 logger = get_logger(__name__)
 
 
