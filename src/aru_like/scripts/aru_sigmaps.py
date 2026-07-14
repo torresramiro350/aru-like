@@ -10,16 +10,13 @@ Worflow
 """
 
 import argparse
-import collections
 from pathlib import Path
 
 import healpy as hp
-import numpy as np
-from tqdm import tqdm
 
-from aru_like.logging import get_logger
+from aru_like.logging import get_logger, setup_logging
 from aru_like.maptrees import load_exposure_map
-from aru_like.processing import get_exp_counts_map, get_exp_counts_map_from_exposure
+from aru_like.processing import get_exp_counts_map_from_exposure
 from aru_like.sigmaps import (
     display_sig_dist,
     display_sig_map,
@@ -33,8 +30,8 @@ from aru_like.sigmaps import (
 )
 from aru_like.smoothing import read_smoothed_map
 from aru_like.smoothing.save_smoothed_map import read_smoothed_map_energy
-from aru_like.typing import ndarrf64
 
+setup_logging()
 logger = get_logger(__name__)
 
 
@@ -54,73 +51,16 @@ def _estimate_ts_and_significance_from_fhit_maptree(args: argparse.Namespace) ->
     logger.info("Reading the long term maptree data")
     _, long_term_maptree = read_smoothed_map(args.input_smoothed_map_long_term)
 
-    null_hypothesis_maptree: dict[str, ndarrf64] = collections.OrderedDict()
-    alt_hypothesis_maptree: dict[str, ndarrf64] = collections.OrderedDict()
-
-    # NOTE: the boundaries of bin combination is bound to change depending on the
-    # level of statistics
-    for bin_id in tqdm(
-        low_fhit_bins, total=len(low_fhit_bins), desc="Computing log-likelihood maps"
-    ):
-        exp_counts_map = get_exp_counts_map(
-            ltdata=long_term_maptree[bin_id]["data"],
-            ltbkg=long_term_maptree[bin_id]["bkg"],
-            stbkg=short_term_maptree[bin_id]["bkg"],
-        )
-
-        null_hypothesis_maptree[bin_id], alt_hypothesis_maptree[bin_id] = (
-            get_loglike_map(
-                exp_counts_map,
-                short_term_maptree[bin_id]["data"],  # pyright: ignore
-            )
-        )
-
-    logger.info("High fHit bins require special care")
-
-    combined_high_fhit_exp_long_term = np.zeros_like(
-        short_term_maptree[high_fhit_bins[0]]["data"], dtype=float
-    )
-    combined_high_fhit_short_term = np.zeros_like(
-        short_term_maptree[high_fhit_bins[0]]["data"], dtype=float
-    )
-
-    in_fov = short_term_maptree[high_fhit_bins[0]]["data"] != hp.UNSEEN
-
-    for bin_id in tqdm(
-        high_fhit_bins, total=len(high_fhit_bins), desc="Processing high fHit bins"
-    ):
-        # NOTE: High fHit bins tend to contribute less than a degree of freedom because
-        # of low statistics. Since each skymap has been shown to be completely
-        # independent, it is possible to combine them with a simple summation.
-        exp = get_exp_counts_map(
-            ltdata=long_term_maptree[bin_id]["data"],
-            ltbkg=long_term_maptree[bin_id]["bkg"],
-            stbkg=short_term_maptree[bin_id]["bkg"],
-        )
-        combined_high_fhit_exp_long_term[in_fov] += exp[in_fov]
-        combined_high_fhit_short_term[in_fov] += short_term_maptree[bin_id]["data"][
-            in_fov
-        ]
-
-    # out-of-FOV pixels were never accumulated — restore the sentinel
-    combined_high_fhit_exp_long_term[~in_fov] = hp.UNSEEN
-    combined_high_fhit_short_term[~in_fov] = hp.UNSEEN
-
-    (
-        null_hypothesis_maptree[high_fhit_bins[0]],
-        alt_hypothesis_maptree[high_fhit_bins[0]],
-    ) = get_loglike_map(combined_high_fhit_exp_long_term, combined_high_fhit_short_term)
-
-    bin_id_list = list(null_hypothesis_maptree.keys())
-    tsmap_name = args.input_smoothed_map_short_term.stem.replace("_smoothed", "")
-
-    logger.info("All bins - combined the highest fHit bins")
-    logger.info(f"Number of bins: {len(bin_id_list)}")
-
-    logger.info("Computing the TS map for all bins")
     ts_map_all = get_ts_map(
-        null_hypothesis_maptree, alt_hypothesis_maptree, bin_id_list
+        short_term_maptree=short_term_maptree,
+        long_term_maptree=long_term_maptree,
+        low_bins=low_fhit_bins,
+        high_bins=high_fhit_bins,
     )
+
+    eff_bin_list = low_fhit_bins + [high_fhit_bins[0]]
+
+    tsmap_name = args.input_smoothed_map_short_term.stem.replace("_smoothed", "")
 
     save_skymap(
         args.outdir / f"ts_skymap_{tsmap_name}_all_bins.fits.gz",
@@ -133,7 +73,7 @@ def _estimate_ts_and_significance_from_fhit_maptree(args: argparse.Namespace) ->
     )
 
     logger.info("Evaluating the significance map")
-    sigmap_all = get_significance_map(ts_map_all, ndof_eff=len(bin_id_list))
+    sigmap_all = get_significance_map(ts_map_all, ndof_eff=len(eff_bin_list))
 
     save_skymap(
         args.outdir / f"sigmap_skymap_{tsmap_name}_all_bins.fits.gz",
@@ -148,7 +88,7 @@ def _estimate_ts_and_significance_from_fhit_maptree(args: argparse.Namespace) ->
     if args.generate_figures:
         logger.info("Generating distributions")
         display_ts_dist(
-            ts_map_all, args.outdir, tsmap_name, dof=len(bin_id_list), fit_chi2=True
+            ts_map_all, args.outdir, tsmap_name, dof=len(eff_bin_list), fit_chi2=True
         )
         display_sig_dist(sigmap_all, args.outdir, tsmap_name)
 

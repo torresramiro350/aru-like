@@ -40,7 +40,8 @@ from aru_like.response import (
     get_psf_containment_radii,
     get_psf_containment_radii_single_dec_bin,
 )
-from aru_like.sigmaps import display_trial_distribution, run_aru_trials
+from aru_like.sigmaps import plot_max_significance_distribution, run_aru_trials
+from aru_like.sigmaps.far_figures import plot_far_curve
 from aru_like.typing.types_catalog import MaptreeMetadataContainer, ndarrf64
 
 logger = get_logger(__name__)
@@ -135,6 +136,27 @@ def main() -> None:
         help="Write per-trial TS and significance sky maps to --outdir. "
         "Produces 2 × n_trials gzip-compressed FITS files.",
     )
+    parser.add_argument(
+        "--cl",
+        default=0.90,
+        dest="confidence_level",
+        help="Specify the confidence level of survival function as function of maximum significance. "
+        "Must be in the range of [0, 1]",
+    )
+    parser.add_argument(
+        "--far",
+        action="store_true",
+        default=False,
+        help="Also compute and plot the FAR-vs-threshold curve.",
+    )
+    parser.add_argument(
+        "--threshold-boundaries",
+        dest="thresholds",
+        type=float,
+        nargs=2,
+        default=[2, 6],
+        help="Significance thresholds for the FAR curve (only used with --far).",
+    )
 
     args = parser.parse_args()
     args.outdir.mkdir(parents=True, exist_ok=True)
@@ -186,7 +208,7 @@ def main() -> None:
                     f"PSF radius not found in response file for bin '{bin_id}'. "
                     f"Available keys: {list(_radii_from_response)[:10]}"
                 )
-            psf_radii_rad[bin_id] = _radii_from_response[key][all_dec_bins]
+            psf_radii_rad[bin_id] = _radii_from_response[key][all_dec_bins]  # ty:ignore[invalid-assignment, not-subscriptable]
 
     header_meta = {
         "STARTMJD": float(metadata["startmjd"]),
@@ -194,8 +216,6 @@ def main() -> None:
         "NTRANSITS": float(metadata["ntransits"]),
         "NSIDE": int(metadata["nside"]),
     }
-
-    name = args.expected_counts_map.stem
 
     logger.info(f"Running {args.n_trials} ARU trials")
     per_trial = run_aru_trials(
@@ -212,7 +232,11 @@ def main() -> None:
         outdir_trial_maps=args.outdir if args.save_maps else None,
     )
 
-    out_path = args.outdir / f"aru_trials_{name}.fits"
+    out_path = (
+        args.outdir / f"aru_bkg_only_ntrials_{args.n_trials}.fits"
+        if src_inj_exp_maptree is None
+        else args.outdir / f"aru_src_inject_ntrials_{args.n_trials}.fits"
+    )
     per_trial.write(out_path, format="fits", overwrite=True)
     logger.info(f"Saved {out_path}")
 
@@ -223,7 +247,23 @@ def main() -> None:
         f"p99={np.percentile(max_sigmas, 99):.3f}"
     )
 
-    fig = display_trial_distribution(per_trial["max_sigma"])
+    fig = plot_max_significance_distribution(
+        max_sigmas, cl=args.cl, threshold_lines=(5, 6)
+    )
     fig.savefig(args.outdir / "aru_trials_distribution.png", dpi=300)
+
+    if args.far:
+        thresholds = np.linspace(args.thresholds[0], args.thresholds[1], 200)
+        sorted_max_sigma = np.sort(max_sigmas)
+        below_threshold = np.searchsorted(sorted_max_sigma, thresholds, side="right")
+        far_fig = plot_far_curve(
+            thresholds=thresholds,
+            n_below_threshold=below_threshold,
+            n_trials=len(sorted_max_sigma),
+            transits_per_trial=header_meta["NTRANSITS"],
+        )
+        far_out = args.outdir / f"far_curve_ntrials_{len(sorted_max_sigma)}.png"
+        far_fig.savefig(far_out, dpi=300, bbox_inches="tight")
+        logger.info(f"Saved {far_out}")
 
     logger.info("Done")
