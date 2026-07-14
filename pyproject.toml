@@ -8,12 +8,12 @@ authors = [
   { name = "Ramiro Torres-Escobedo", email = "rtorrese@proton.me" },
   { name = "Sergio Hernandez Cadena", email = "skerzot@gmail.com" },
 ]
-dependencies = ["pytest"]
+dependencies = ["pytest", "sphinx-rtd-theme>=3.1.0,<4", "esbonio>=2.1.0,<3"]
 
 [project.scripts]
 arublind = "aru_like.scripts.aru_blind_search:main"
-arutrials = "aru_like.scripts.aru_trials:main"
 arumap = "aru_like.scripts.aru_sigmaps:main"
+arutrials = "aru_like.scripts.aru_trials:main"
 smoothedmap = "aru_like.scripts.map_smoothing:main"
 
 [build-system]
@@ -72,10 +72,17 @@ install = { cmd = "uv pip install . --no-build-isolation", depends-on = [
 ] }
 dev = { depends-on = ["build", "install"] }
 test = { cmd = "pytest src/aru_like/tests", depends-on = ["install"] }
+# docs = { cmd = "sphinx-build -b html source build/docs" }
+docs = { cmd = "sphinx-apidoc -o source/api src/aru_like && sphinx-build -b html source build/docs", depends-on = [
+  "install"
+] }
 
 [tool.pixi.environments]
 default = { features = [], solve-group = "default" }
 dev = { features = ["dev"], solve-group = "default" }
+
+[tool.pytest.ini_options]
+testpaths = ["src/aru_like/tests"]
 
 [tool.ruff]
 line-length = 88
@@ -93,9 +100,6 @@ skip-magic-trailing-comma = true
 cmake.version = "CMakeLists.txt"
 cmake.build-type = "Release"
 wheel.packages = ["src/aru_like"]
-
-[tool.pytest.ini_options]
-testpaths = ["src/aru_like/tests"]
 
 [tool.ty.environment]
 python-platform = "linux"
