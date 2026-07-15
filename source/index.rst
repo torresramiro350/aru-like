@@ -6,13 +6,11 @@
 aru-like documentation
 ======================
 
-Add your content using ``reStructuredText`` syntax. See the
-`reStructuredText <https://www.sphinx-doc.org/en/master/usage/restructuredtext/index.html>`_
-documentation for details.
-
+Monitoring the TeV gamma-ray sky with wide-field-of-view experiments
+(e.g., HAWC, LHAASO, SWGO) using the FAVA methodology.
 
 .. toctree::
    :maxdepth: 2
    :caption: Contents:
 
-  modules
+   api/modules
