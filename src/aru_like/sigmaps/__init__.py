@@ -8,7 +8,6 @@ from .far_figures import (
 )
 from .trials import (
     build_exp_counts_maptree,
-    display_trial_distribution,
     poisson_sample_data,
     run_aru_trials,
     smooth_maptree,
@@ -32,7 +31,7 @@ __all__ = [
     "blind_search_on_array",
     "build_exp_counts_maptree",
     "smooth_maptree",
-    "sample_null_data",
+    "poisson_sample_data",
     "display_sig_map",
     "display_ts_dist",
     "display_ts_map",
@@ -43,7 +42,6 @@ __all__ = [
     "poisson_sample_data",
     "run_aru_trials",
     "ts_and_sig_from_data",
-    "display_trial_distribution",
     "plot_far_curve",
     "plot_max_significance_distribution",
     "plot_null_sig_distribution",
