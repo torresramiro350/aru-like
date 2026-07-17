@@ -59,8 +59,9 @@ numpy = ">=2.5.1,<3"
 scipy = ">=1.18.0,<2"
 
 [tool.pixi.feature.dev.dependencies]
-ruff = ">=0.15.14,<0.16"
-ty = ">=0.0.39,<0.0.40"
+ty = ">=0.0.60,<0.0.61"
+ruff = ">=0.15.22,<0.16"
+gersemi = ">=0.24.0,<0.25"
 
 [tool.pixi.tasks]
 # use packages within pixi environment to build the package
