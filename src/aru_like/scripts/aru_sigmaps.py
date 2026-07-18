@@ -36,6 +36,12 @@ logger = get_logger(__name__)
 
 
 def _estimate_ts_and_significance_from_fhit_maptree(args: argparse.Namespace) -> None:
+    """
+    ARU pipeline to estimate TS and signifance maps with fHit definition
+
+    :param args: Options for short, long-term maptrees along with the low and high
+    high_fhit_bins
+    """
     low_fhit_bins = args.low_bins
     high_fhit_bins = args.high_bins
 
@@ -114,6 +120,11 @@ def _estimate_ts_and_significance_from_fhit_maptree(args: argparse.Namespace) ->
 
 
 def _estimate_ts_and_significance_from_energy_map(args: argparse.Namespace) -> None:
+    """
+    ARU pipeline to estimate TS and significance maps from energy-binned maps
+
+    :param args: Options for short, long-term energy-binned maps and the exposure map
+    """
 
     args.outdir.mkdir(parents=True, exist_ok=True)
 
@@ -197,8 +208,8 @@ def _estimate_ts_and_significance_from_energy_map(args: argparse.Namespace) -> N
 
 def main() -> None:
     """
-    Estimate TS signifcance according to the definition of the ARU methodology for
-    transient catalog
+    CLI entry point (``arumap``): parses ``fhit-maps``/``energy-maps`` subcommands
+    and dispatches to the matching TS/significance handler
     """
 
     # global options
@@ -239,9 +250,7 @@ def main() -> None:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     fhit_parser.add_argument(
-        "input_smoothed_map_short_term",
-        type=Path,
-        help="Path to short term smoothed map",
+        "input_smoothed_map_short_term", type=Path, help="Path to short term smoothed map"
     )
     fhit_parser.add_argument(
         "input_smoothed_map_long_term", type=Path, help="Path to long term smoothed map"
