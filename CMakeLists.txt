@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 project(aru_like CXX)
 
 set(CMAKE_CXX_STANDARD 17)
+set(PYBIND11_FINDPYTHON ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(PkgConfig REQUIRED)
