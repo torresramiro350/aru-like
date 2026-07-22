@@ -14,7 +14,7 @@ def smooth_map(
 
     :param skymap: Maptree skymap (must be a numpy array)
     :param roi_radius: Single radius or array that stores the size per-pixel of the
-    top-hat region over which to sum
+        top-hat region over which to sum
     :param dec_min: Minimum declination band for experiment
     :param dec_max: Maximum declination band for experiment
     :return: Smoothed skymap with pixels outside of FOV set as `hp.UNSEEN`
