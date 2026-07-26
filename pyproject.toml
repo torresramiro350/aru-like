@@ -10,7 +10,8 @@ authors = [
 ]
 dependencies = [
   "pydata-sphinx-theme>=0.20.0,<0.21",
-  "sphinx-rtd-theme>=3.1.0,<4"
+  "pytest-cov>=7.1.0,<8",
+  "sphinx-rtd-theme>=3.1.0,<4",
 ]
 
 [project.scripts]
@@ -75,8 +76,12 @@ install = { cmd = "uv pip install . --no-build-isolation", depends-on = [
   "build"
 ] }
 dev = { depends-on = ["build", "install"] }
-test = { cmd = "pytest src/aru_like/tests", depends-on = ["install"] }
-# docs = { cmd = "sphinx-build -b html source build/docs" }
+test = { cmd = "pytest src/aru_like/tests --cov=aru_like --cov-report=xml", depends-on = [
+  "install"
+] }
+lint = { cmd = "ruff check . && ruff format --check .", default-environment = "dev", depends-on = [
+  "install"
+] }
 docs = { cmd = "sphinx-apidoc -o docs/api src/aru_like && sphinx-build -b html docs build/docs", depends-on = [
   "install"
 ] }
