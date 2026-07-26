@@ -23,6 +23,7 @@ Analysis (FAVA). See the [1FAV](https://iopscience.iop.org/article/10.1088/0004-
 and [2FAV](https://iopscience.iop.org/article/10.3847/1538-4357/aa8092) catalog papers.
 
 [![codecov](https://codecov.io/gh/LHAASO-SJTU/aru-like/graph/badge.svg?token=AAJRBWHM1O)](https://codecov.io/gh/LHAASO-SJTU/aru-like)
+![CI](https://github.com/LHAASO-SJTU/aru-like/actions/workflows/ci.yml/badge.svg)
 
 ## Goal
 
