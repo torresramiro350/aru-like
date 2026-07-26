@@ -1,13 +1,15 @@
+
+
 <!-- toc -->
 
 - [ARU-Like](#aru-like)
-  - [Intro](#intro)
-  - [Goal](#goal)
-  - [Methodology](#methodology)
-  - [Environment](#environment)
-    - [Build and install the project](#build-and-install-the-project)
-    - [Lint, format, type check](#lint-format-type-check)
-    - [Run the code](#run-the-code)
+  * [Intro](#intro)
+  * [Goal](#goal)
+  * [Methodology](#methodology)
+  * [Environment](#environment)
+    + [Build and install the project](#build-and-install-the-project)
+    + [Lint, format, type check](#lint-format-type-check)
+    + [Run the code](#run-the-code)
 
 <!-- tocstop -->
 
@@ -19,6 +21,8 @@ Looking for flaring activity in the TeV sky. Focus is wide-field-of-view
 experiments: HAWC, LHAASO. Method follows Fermi All-sky Variability
 Analysis (FAVA). See the [1FAV](https://iopscience.iop.org/article/10.1088/0004-637X/771/1/57)
 and [2FAV](https://iopscience.iop.org/article/10.3847/1538-4357/aa8092) catalog papers.
+
+[![codecov](https://codecov.io/gh/LHAASO-SJTU/aru-like/graph/badge.svg?token=AAJRBWHM1O)](https://codecov.io/gh/LHAASO-SJTU/aru-like)
 
 ## Goal
 
