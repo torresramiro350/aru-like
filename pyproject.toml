@@ -10,7 +10,8 @@ authors = [
 ]
 dependencies = [
   "pydata-sphinx-theme>=0.20.0,<0.21",
-  "sphinx-rtd-theme>=3.1.0,<4"
+  "pytest-cov>=7.1.0,<8",
+  "sphinx-rtd-theme>=3.1.0,<4",
 ]
 
 [project.scripts]
@@ -59,8 +60,9 @@ numpy = ">=2.5.1,<3"
 scipy = ">=1.18.0,<2"
 
 [tool.pixi.feature.dev.dependencies]
-ruff = ">=0.15.14,<0.16"
-ty = ">=0.0.39,<0.0.40"
+ty = ">=0.0.62,<0.0.63"
+ruff = ">=0.15.22,<0.16"
+gersemi = ">=0.24.0,<0.25"
 
 [tool.pixi.tasks]
 # use packages within pixi environment to build the package
@@ -74,8 +76,12 @@ install = { cmd = "uv pip install . --no-build-isolation", depends-on = [
   "build"
 ] }
 dev = { depends-on = ["build", "install"] }
-test = { cmd = "pytest src/aru_like/tests", depends-on = ["install"] }
-# docs = { cmd = "sphinx-build -b html source build/docs" }
+test = { cmd = "pytest src/aru_like/tests --cov=aru_like --cov-report=xml", depends-on = [
+  "install"
+] }
+lint = { cmd = "ruff check . && ruff format --check .", default-environment = "dev", depends-on = [
+  "install"
+] }
 docs = { cmd = "sphinx-apidoc -o docs/api src/aru_like && sphinx-build -b html docs build/docs", depends-on = [
   "install"
 ] }

@@ -96,9 +96,7 @@ def plot_far_curve(
         p = far
         denom = 1 + z**2 / n_trials
         centre = (p + z**2 / (2 * n_trials)) / denom
-        halfwidth = (
-            z * np.sqrt(p * (1 - p) / n_trials + z**2 / (4 * n_trials**2)) / denom
-        )
+        halfwidth = z * np.sqrt(p * (1 - p) / n_trials + z**2 / (4 * n_trials**2)) / denom
         lo = np.clip(centre - halfwidth, mc_floor, None)
         hi = np.clip(centre + halfwidth, mc_floor, None)
         ax.fill_between(
@@ -136,12 +134,7 @@ def plot_far_curve(
             va="top",
             ha="left",
             transform=ax.get_xaxis_transform(),
-            bbox={
-                "boxstyle": "round,pad=0.2",
-                "fc": "white",
-                "ec": "none",
-                "alpha": 0.7,
-            },
+            bbox={"boxstyle": "round,pad=0.2", "fc": "white", "ec": "none", "alpha": 0.7},
         )
 
     ax.set_yscale("log")

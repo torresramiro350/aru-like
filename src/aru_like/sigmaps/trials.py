@@ -22,11 +22,8 @@ import collections
 from pathlib import Path
 
 import healpy as hp
-import matplotlib.pyplot as plt
 import numpy as np
 from astropy.table import Table
-from matplotlib.figure import Figure
-from scipy import stats
 from tqdm import tqdm
 
 from ..logging import get_logger
@@ -64,9 +61,7 @@ def build_exp_counts_maptree(
     :return: ``(exp_counts_maptree, bin_id_list)`` where ``bin_id_list`` is
         ``low_bins + [high_bins[0]]``.
     """
-    exp_counts_maptree: collections.OrderedDict[str, ndarrf64] = (
-        collections.OrderedDict()
-    )
+    exp_counts_maptree: collections.OrderedDict[str, ndarrf64] = collections.OrderedDict()
 
     for bin_id in low_bins:
         exp_counts_maptree[bin_id] = get_exp_counts_map(
@@ -303,9 +298,7 @@ def run_aru_trials(
 
     else:
         for trial in tqdm(range(n_trials), desc="ARU trials"):
-            fluctuated_with_injections = poisson_sample_data(
-                source_injected_exp_maptree
-            )
+            fluctuated_with_injections = poisson_sample_data(source_injected_exp_maptree)
             fluctuated_with_injections_smoothed = smooth_maptree(
                 fluctuated_with_injections, psf_radii_rad, dec_min_deg, dec_max_deg
             )
@@ -359,23 +352,3 @@ def run_aru_trials(
             table.meta.setdefault(k, v)
 
     return table
-
-
-def display_trial_distribution(max_sig_arr: ndarrf64) -> Figure:
-
-    fig, ax = plt.subplots(figsize=(7, 5))
-    hist, edges = np.histogram(max_sig_arr, density=True)
-
-    # survival probability
-    ecdf = stats.ecdf(max_sig_arr)
-    sf = ecdf.sf
-
-    sf.plot(color="black", label="Empirical SF")
-    ax.stairs(hist, edges, fill=True, color="#56B4E9", label="Bkg Fluctuations")
-    ax.stairs(hist, edges, color="#009E73", linewidth=2.0, linestyle="-")
-    ax.set_title(f"Trials number: {max_sig_arr.size}")
-
-    ax.set_xlabel(r"Max. $\sigma_{\rm ARU}$")
-    ax.legend()
-
-    return fig
