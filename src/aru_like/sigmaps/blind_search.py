@@ -159,9 +159,7 @@ def blind_search_on_array(
             logger.info("No sources detected across all patches.")
             return None
 
-        src_table = vstack(
-            valid_sources, join_type="exact", metadata_conflicts="silent"
-        )
+        src_table = vstack(valid_sources, join_type="exact", metadata_conflicts="silent")
         allcoord = src_table["sky_centroid"]
         join_func = join_skycoord(0.6 * u.deg)
         srcid = Column(join_func(allcoord, allcoord)[0], name="SrcId")

@@ -95,9 +95,7 @@ def main() -> None:
         required=True,
         help="Detector response file (ROOT) used to derive per-bin PSF smoothing radii.",
     )
-    parser.add_argument(
-        "--low-bins", dest="low_bins", type=str, nargs="+", required=True
-    )
+    parser.add_argument("--low-bins", dest="low_bins", type=str, nargs="+", required=True)
     parser.add_argument(
         "--high-bins", dest="high_bins", type=str, nargs="+", required=True
     )

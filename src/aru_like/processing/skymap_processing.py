@@ -71,10 +71,7 @@ def get_exp_counts_map(ltdata: ndarrf64, ltbkg: ndarrf64, stbkg: ndarrf64) -> nd
     """
 
     mask = (
-        (ltdata == hp.UNSEEN)
-        | (stbkg == hp.UNSEEN)
-        | (ltbkg == hp.UNSEEN)
-        | (ltbkg == 0)
+        (ltdata == hp.UNSEEN) | (stbkg == hp.UNSEEN) | (ltbkg == hp.UNSEEN) | (ltbkg == 0)
     )
 
     expcount = np.full_like(ltbkg, fill_value=hp.UNSEEN)
