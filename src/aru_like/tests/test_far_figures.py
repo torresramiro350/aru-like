@@ -22,7 +22,9 @@ class TestPlotFarCurve:
 
     def test_non_increasing_thresholds_raises(self):
         with pytest.raises(ValueError):
-            plot_far_curve(np.array([2.0, 1.0, 3.0]), np.array([1.0, 2.0, 3.0]), n_trials=10)
+            plot_far_curve(
+                np.array([2.0, 1.0, 3.0]), np.array([1.0, 2.0, 3.0]), n_trials=10
+            )
 
     def test_nonpositive_trials_raises(self):
         with pytest.raises(ValueError):
