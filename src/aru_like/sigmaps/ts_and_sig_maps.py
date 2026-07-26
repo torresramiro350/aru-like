@@ -321,10 +321,7 @@ def save_skymap(
         header["TRANSITS"] = (transits, "Number of transits")
         header["NSIDE"] = (hp.npix2nside(ts_map.size), "Healpix nside")
         header["ORDERING"] = ("RING", "Healpix ordering scheme (RING or NEST)")
-        header["COORDSYS"] = (
-            "C",
-            "Coordinate system (C for equatorial, G for galactic)",
-        )
+        header["COORDSYS"] = ("C", "Coordinate system (C for equatorial, G for galactic)")
         if energy_min is not None and energy_max is not None:
             header["ENERGY_MIN"] = energy_min
             header["ENERGY_MAX"] = energy_max
@@ -648,12 +645,7 @@ def display_sig_source(
                 src_dec > latra[0] and src_dec < latra[1]
             ):
                 ax.scatter(
-                    lon,
-                    src_dec,
-                    marker="P",
-                    edgecolor="white",
-                    facecolor="black",
-                    s=120,
+                    lon, src_dec, marker="P", edgecolor="white", facecolor="black", s=120
                 )
                 ax.text(
                     lon + 0.25,

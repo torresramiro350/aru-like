@@ -122,9 +122,7 @@ def get_psf_containment_radii(
 
 
 def get_psf_containment_radii_single_dec_bin(
-    response_file: Path,
-    source_declination: float,
-    containment_radii_level: float = 0.68,
+    response_file: Path, source_declination: float, containment_radii_level: float = 0.68
 ) -> PsfContainmentContainer:
     """Read PSF containment radii at a single declination from the detector response file.
 
