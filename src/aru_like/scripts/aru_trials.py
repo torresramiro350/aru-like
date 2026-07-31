@@ -42,14 +42,18 @@ from aru_like.response import (
 )
 from aru_like.sigmaps import plot_max_significance_distribution, run_aru_trials
 from aru_like.sigmaps.far_figures import plot_far_curve
-from aru_like.typing.types_catalog import MaptreeMetadataContainer, ndarrf64
+from aru_like.typing.types_catalog import (
+    ExpCountsMaptreeContainer,
+    MaptreeMetadataContainer,
+    ndarrf64,
+)
 
 logger = get_logger(__name__)
 
 
 def _load_maptree(
     path: Path, bin_ids: list[str]
-) -> tuple[MaptreeMetadataContainer, collections.OrderedDict[str, ndarrf64]]:
+) -> tuple[MaptreeMetadataContainer, ExpCountsMaptreeContainer]:
     """Load selected bins from a ROOT or HDF5 maptree into a MaptreeContainer."""
     container = collections.OrderedDict()
     is_root = path.name.lower().endswith(".root")

@@ -28,7 +28,7 @@ def load_maptree_metadata(dailymap_path: Path) -> MaptreeMetadataContainer:
         * ``ntransits`` — number of source transits in the observation window
         * ``analysis_bins`` — list of fhit bin id strings
     """
-    outmaptree_metadata: collections.OrderedDict[str, float] = collections.OrderedDict()
+    outmaptree_metadata: MaptreeMetadataContainer = collections.OrderedDict()
     with up.open(dailymap_path, handler=up.MemmapSource) as f:
         analysis_bins: list[str] = (
             f["BinInfo/name"].array(library="np").astype(str).tolist()
