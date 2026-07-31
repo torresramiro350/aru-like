@@ -13,10 +13,10 @@ def load_maphd5_metadata(dailymap_path: Path) -> MaptreeMetadataContainer:
     :return: Dictionary of maptree metadata with startmjd, stopmjd and ntransits
     """
 
-    outmetadata: collections.OrderedDict[str, float] = collections.OrderedDict()
+    outmetadata: MaptreeMetadataContainer = collections.OrderedDict()
 
     with h5py.File(dailymap_path, "r") as iohd5:
-        outmetadata["analysis_bins"] = [bid for bid in iohd5["data"].keys()]  # ty:ignore[invalid-assignment]
+        outmetadata["analysis_bins"] = [bid for bid in iohd5["data"].keys()]
         outmetadata["nside"] = iohd5["data"].attrs["nside"]
         outmetadata["startmjd"] = iohd5["data"].attrs["startmjd"]
         outmetadata["stopmjd"] = iohd5["data"].attrs["stopmjd"]

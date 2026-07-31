@@ -11,7 +11,7 @@ from aru_like.processing.skymap_processing import get_exp_counts_map
 
 from ..color_palette import gamma_color_map
 from ..logging import get_logger
-from ..typing import ndarrf64
+from ..typing import MaptreeContainer, ndarrf64
 
 logger = get_logger(__name__)
 
@@ -101,8 +101,8 @@ def compute_null_alt_maps(
 
 
 def get_ts_map(
-    short_term_maptree: dict[str, dict[str, ndarrf64]],
-    long_term_maptree: dict[str, dict[str, ndarrf64]],
+    short_term_maptree: MaptreeContainer,
+    long_term_maptree: MaptreeContainer,
     low_bins: list[str],
     high_bins: list[str],
     disable_progress: bool = False,
