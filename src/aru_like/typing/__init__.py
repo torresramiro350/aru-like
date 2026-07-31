@@ -11,6 +11,7 @@ from .types_catalog import (
 __all__ = [
     "MaptreeContainer",
     "MaptreeMetadataContainer",
+    "ExpCountsMaptreeContainer",
     "PsfContainmentContainer",
     "ndarrbool",
     "ndarrf64",
