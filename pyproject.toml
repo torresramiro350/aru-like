@@ -16,6 +16,7 @@ dependencies = [
 
 [project.scripts]
 arublind = "aru_like.scripts.aru_blind_search:main"
+arucurve = "aru_like.scripts.aru_lightcurve:main"
 arumap = "aru_like.scripts.aru_sigmaps:main"
 arutrials = "aru_like.scripts.aru_trials:main"
 smoothedmap = "aru_like.scripts.map_smoothing:main"
