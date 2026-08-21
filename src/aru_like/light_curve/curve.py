@@ -13,7 +13,7 @@ def generate_light_curve(
     :param significance_series: Significance series sorted by time
     :param time_series: Observation times [MJD]
     :param threshold: Threshold for flare reporting
-    :return: matplotlib figure with curve
+    :return: matplotlib figure with light curve per sky direction
     """
     fig, ax = plt.subplots()
     above_threshold = significance_series > threshold
