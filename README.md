@@ -22,7 +22,7 @@ experiments: HAWC, LHAASO. Method follows Fermi All-sky Variability
 Analysis (FAVA). See the [1FAV](https://iopscience.iop.org/article/10.1088/0004-637X/771/1/57)
 and [2FAV](https://iopscience.iop.org/article/10.3847/1538-4357/aa8092) catalog papers.
 
-[![codecov](https://codecov.io/gh/LHAASO-SJTU/aru-like/graph/badge.svg?token=AAJRBWHM1O)](https://codecov.io/gh/LHAASO-SJTU/aru-like)
+[![codecov](https://codecov.io/gh/torresramiro350/aru-like/graph/badge.svg?token=OEQHWAIOPI)](https://codecov.io/gh/torresramiro350/aru-like)
 ![CI](https://github.com/LHAASO-SJTU/aru-like/actions/workflows/ci.yml/badge.svg)
 
 ## Goal
