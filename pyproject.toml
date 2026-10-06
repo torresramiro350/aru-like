@@ -91,6 +91,7 @@ depends-on = ["build", "install"]
 
 [tool.pixi.tasks.test]
 cmd = "pytest src/aru_like/tests --cov=aru_like --cov-report=xml"
+depends-on = ['install']
 
 [tool.pixi.tasks.lint]
 cmd = "ruff check . && ruff format --check ."
