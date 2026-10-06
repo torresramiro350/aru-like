@@ -1,0 +1,20 @@
+option(
+  'march_native',
+  type: 'boolean',
+  value: true,
+  description: 'Add -march=native to release builds (portable binaries should disable this',
+)
+
+option(
+  'extra_opt_flags',
+  type: 'array',
+  value: [],
+  description: 'Extra compiler flags applied to release builds (beyond -O3)',
+)
+
+option(
+  'python_install_subdir',
+  type: 'string',
+  value: 'aru_like',
+  description: 'Subdirectory inside site-packages where the extension module is installed',
+)
