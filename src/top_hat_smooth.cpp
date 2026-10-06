@@ -15,7 +15,11 @@
 ///
 /// @note The output is a **sum** over the disc, not an average. This is
 /// deliberate: for a counts map whose pixels follow independent Poisson
-/// statistics.
+/// statistics, the sum over a disc is itself Poisson (mean equals variance),
+/// so the smoothed map remains valid input for Poisson likelihoods and `sqrt(N)`
+/// error propagation. Averaging by the number of pixels in the disc would
+/// introduce a `1/|D|` factor into the variance and break that property. Do not
+/// add a normalization here.
 
 #include <healpix_base.h>
 #include <healpix_cxx/healpix_map.h>
@@ -48,7 +52,9 @@ const double UNSEEN{Healpix_undef}; ///< HEALPix sentinel value used to mark pix
 /// @brief Convert a declination (radians) to a HEALPix colatitude.
 /// @param dec_rad Declination in radians.
 /// @return Colatitude in radians in @c [0, pi].
-constexpr double dec_to_theta(double dec_rad) { return std::numbers::pi_v<double> / 2 - dec_rad; }
+[[nodiscard]] constexpr double dec_to_theta(double dec_rad) {
+  return std::numbers::pi_v<double> / 2 - dec_rad;
+}
 
 /// @brief Convert a HEALPix colatitude to a declination (radians).
 ///
@@ -56,7 +62,9 @@ constexpr double dec_to_theta(double dec_rad) { return std::numbers::pi_v<double
 ///
 /// @param theta Colatitude in radians.
 /// @return Declination in radians.
-constexpr double theta_to_dec(double theta) { return std::numbers::pi_v<double> / 2 - theta; }
+[[maybe_unused]] constexpr double theta_to_dec(double theta) {
+  return std::numbers::pi_v<double> / 2 - theta;
+}
 
 /// @brief Set number of OpenMP threads used by the smoothing kernel.
 ///
@@ -176,41 +184,49 @@ py::array_t<double> smooth_impl(std::span<const double> data, int nside, double 
 /// @param hi Upper declination bound (radians) of the valid band.
 /// @return Smoothed map of the same length as @p m.
 ///
-/// @throws std::runtime_error If the input length overflows @c int, or if
-///         it does not correspond to a full HEALPix map.
+/// @throws std::runtime_error If @p r <= 0 (scalar), the input length
+///         overflows @c int, or if it does not correspond to a full
+///         HEALPix map.
 auto tophat_smooth_fixed(py::array_t<double, py::array::c_style | py::array::forcecast> m, double r,
                          double lo, double hi) {
+  // validation upstream guarantess radius > 0;
+  if (r <= 0.0) {
+    throw std::runtime_error("radius must be positive for a scalar radius");
+  }
+
   auto buf{m.request()};
   if (buf.size <= 0 || buf.size != static_cast<py::ssize_t>(static_cast<int>(buf.size))) {
     throw std::runtime_error("input size out of range");
   }
 
-  auto npix{validate_nside(static_cast<int>(buf.size))};
-  if (!npix) {
-    throw std::runtime_error(npix.error());
+  const auto nside{validate_nside(static_cast<int>(buf.size))};
+  if (!nside) {
+    throw std::runtime_error(nside.error());
   }
 
   auto data{std::span{static_cast<const double *>(buf.ptr), static_cast<std::size_t>(buf.size)}};
-  return smooth_impl(data, *npix, lo, hi, [r](int) { return r; });
+  return smooth_impl(data, *nside, lo, hi, [r](int) { return r; });
 }
 
 /// @brief Top-hat smooth a map with a per-pixel radius map.
 /// @param m Input HEALPix map, length `12 * nside^2`.
 /// @param radiusmap Per-pixel smoothing radii in radians, same length
-///        and layout as @p m.
+///        and layout as @p m. All entries must be strictly positive.
 /// @param lo Lower declination bound (radians) of the valid band.
 /// @param hi Upper declination bound (radians) of the valid band.
 /// @return Smoothed map of the same length as @p m
 ///
-/// @throws std::runtime_error If the two arrays differ in length, or if
-///         the input does not correspond to a full HEALPix map.
+/// @throws std::runtime_error If @p radiusmap contains a non-positve entry (array),
+///         the input length overflows @c int, or if it does not correspond to a full
+///         HEALPix map.
 auto tophat_smooth_dec_dependent(
     py::array_t<double, py::array::c_style | py::array::forcecast> m,
     py::array_t<double, py::array::c_style | py::array::forcecast> radiusmap, double lo,
     double hi) {
+
   auto buf{m.request()};
   auto rbuf{radiusmap.request()};
-  auto nside{validate_nside(static_cast<int>(buf.size))};
+  const auto nside{validate_nside(static_cast<int>(buf.size))};
   if (!nside) {
     throw std::runtime_error(nside.error());
   }
@@ -218,8 +234,14 @@ auto tophat_smooth_dec_dependent(
     throw std::runtime_error("radius map size mismatch");
   }
 
-  auto data{std::span{static_cast<const double *>(buf.ptr), static_cast<std::size_t>(buf.size)}};
   auto radii{std::span{static_cast<const double *>(rbuf.ptr), static_cast<std::size_t>(rbuf.size)}};
+
+  if (auto it{std::ranges::find_if(radii, [](double r) { return r <= 0.0; })}; it != radii.end()) {
+    const auto idx{static_cast<std::ptrdiff_t>(it - radii.begin())};
+    throw std::runtime_error("radius map contains a negative value at pixel " +
+                             std::to_string(idx));
+  }
+  auto data{std::span{static_cast<const double *>(buf.ptr), static_cast<std::size_t>(buf.size)}};
 
   return smooth_impl(data, *nside, lo, hi, [=](int i) { return radii[i]; });
 }
@@ -245,7 +267,8 @@ top_hat_smooth(py::array_t<double, py::array::c_style | py::array::forcecast> ma
     auto rarr{radius_arg.cast<py::array_t<double, py::array::c_style | py::array::forcecast>>()};
     return tophat_smooth_dec_dependent(map_in, rarr, dec_min_rad, dec_max_rad);
   }
-  // Should not get here
+  // Reachable for anything that is neither a Python scalar nor a Numpy
+  // array, e.g., listss np.float32 scalars, None.
   throw std::runtime_error(
       "radius_arg must be a Python float/int or a 1-D Numpy array of per-pixel radii");
 }
