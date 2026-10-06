@@ -21,8 +21,8 @@ arutrials = "aru_like.scripts.aru_trials:main"
 smoothedmap = "aru_like.scripts.map_smoothing:main"
 
 [build-system]
-requires = ["pybind11", "scikit-build-core"]
-build-backend = "scikit_build_core.build"
+requires = ["meson-python>=0.16", "pybind11>=2.13", "ninja"]
+build-backend = "mesonpy"
 
 [tool.pixi.workspace]
 channels = ["conda-forge"]
@@ -36,7 +36,6 @@ esbonio = ">=2.1.0, <3"
 pytest = ">=9.1.1, <10"
 
 [tool.pixi.dependencies]
-scikit-build-core = ">=1.1.1,<2"
 matplotlib = ">=3.11.2,<4"
 astropy = ">=8.0.1,<9"
 cmake = ">=4.4.4,<5"
@@ -61,6 +60,7 @@ scipy = ">=1.18.1,<2"
 meson = ">=1.12.1,<2"
 meson-python = ">=0.22.1,<0.23"
 pkg-config = ">=0.29.2,<0.30"
+patchelf = ">=0.19.2,<0.20"
 
 [tool.pixi.feature.dev.dependencies]
 ty = ">=0.0.84,<0.0.85"
@@ -121,10 +121,6 @@ docstring-code-format = true
 docstring-code-line-length = 60
 skip-magic-trailing-comma = true
 
-[tool.scikit-build]
-cmake.version = "CMakeLists.txt"
-cmake.build-type = "Release"
-wheel.packages = ["src/aru_like"]
 
 [tool.ty.environment]
 python-platform = "linux"

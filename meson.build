@@ -11,7 +11,7 @@ cfitsio_dep = dependency('cfitsio', method: 'pkg-config', required: true)
 pybind11_dep = dependency('pybind11', required: true)
 open_mp_dep = dependency('openmp', required: true)
 
-py = import('python').find_installation()
+py = import('python').find_installation(pure: false)
 py_dep = py.dependency()
 
 if get_option('buildtype') == 'release'
@@ -29,4 +29,11 @@ top_hat_smooth = py.extension_module(
   install: true,
   install_dir: py.get_install_dir() / 'aru_like',
   override_options: ['buildtype=release'],
+)
+
+install_subdir(
+  'src/aru_like',
+  install_dir: py.get_install_dir(),
+  exclude_directories: ['__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache'],
+  exclude_files: ['*.pyc', '*.pyo', '.DS_Store'],
 )
