@@ -192,31 +192,41 @@ def main() -> None:
         # Response files with numeric bin IDs zero-pad to two digits (e.g. "09");
         # CLI bin IDs may not be padded. Try both forms so the lookup is robust.
         for bin_id in all_bins:
-            key = bin_id if bin_id in _radii_from_response else bin_id.zfill(2)
-            if key not in _radii_from_response:
+            key = (
+                bin_id
+                if bin_id in _radii_from_response.dec_bin_containment_map
+                else bin_id.zfill(2)
+            )
+            if key not in _radii_from_response.dec_bin_containment_map:
                 raise ValueError(
                     f"PSF radius not found in response file for bin '{bin_id}'. "
-                    f"Available keys: {list(_radii_from_response)[:10]}"
+                    f"Available keys: {list(_radii_from_response.dec_bin_containment_map.keys())[:10]}"
                 )
-            psf_radii_rad[bin_id] = float(_radii_from_response[key])
+            psf_radii_rad[bin_id] = float(
+                _radii_from_response.dec_bin_containment_map[key]
+            )
     else:
         logger.info("Computing per-pixel PSF radii from response file (all-sky mode)")
-        _radii_from_response, lower_edges = get_psf_containment_radii(args.response)
-        all_dec_bins = get_all_dec_bins(int(metadata["nside"]), lower_edges)
+        _radii_from_response = get_psf_containment_radii(args.response)
+        all_dec_bins = get_all_dec_bins(metadata.nside, _radii_from_response.lower_edges)
         for bin_id in all_bins:
-            key = bin_id if bin_id in _radii_from_response else bin_id.zfill(2)
-            if key not in _radii_from_response:
+            key = (
+                bin_id
+                if bin_id in _radii_from_response.dec_bin_containment_map
+                else bin_id.zfill(2)
+            )
+            if key not in _radii_from_response.dec_bin_containment_map:
                 raise ValueError(
                     f"PSF radius not found in response file for bin '{bin_id}'. "
-                    f"Available keys: {list(_radii_from_response)[:10]}"
+                    f"Available keys: {list(_radii_from_response.dec_bin_containment_map.keys())[:10]}"
                 )
-            psf_radii_rad[bin_id] = _radii_from_response[key][all_dec_bins]  # ty:ignore[invalid-assignment, not-subscriptable]
+            psf_radii_rad[bin_id] = _radii_from_response[key][all_dec_bins]  # ty:ignore[not-subscriptable]
 
     header_meta = {
-        "STARTMJD": float(metadata["startmjd"]),
-        "STOPMJD": float(metadata["stopmjd"]),
-        "NTRANSITS": float(metadata["ntransits"]),
-        "NSIDE": int(metadata["nside"]),
+        "STARTMJD": float(metadata.startmjd),
+        "STOPMJD": float(metadata.stopmjd),
+        "NTRANSITS": float(metadata.ntransits),
+        "NSIDE": int(metadata.nside),
     }
 
     logger.info(f"Running {args.n_trials} ARU trials")
@@ -225,7 +235,7 @@ def main() -> None:
         low_fhit_bins=args.low_bins,
         high_fhit_bins=args.high_bins,
         n_trials=args.n_trials,
-        psf_radii_rad=psf_radii_rad,
+        psf_radii_rad=_radii_from_response.dec_bin_containment_map,
         dec_min_deg=args.dec_min,
         dec_max_deg=args.dec_max,
         header_meta=header_meta,

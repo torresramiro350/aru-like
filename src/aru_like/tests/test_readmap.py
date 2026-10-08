@@ -134,11 +134,11 @@ class TestLoadMaptreeRoot:
     def test_metadata(self, root_maptree, nside):
         path, _, _ = root_maptree
         meta = load_maptree_metadata(path)
-        assert meta["nside"] == nside
-        assert meta["startmjd"] == pytest.approx(59000.0)
-        assert meta["stopmjd"] == pytest.approx(59001.0)
-        assert meta["ntransits"] == pytest.approx(1.0)
-        assert meta["analysis_bins"] == ["01"]
+        assert meta.nside == nside
+        assert meta.startmjd == pytest.approx(59000.0)
+        assert meta.stopmjd == pytest.approx(59001.0)
+        assert meta.ntransits == pytest.approx(1.0)
+        assert meta.analysis_bins == ["01"]
 
     def test_data_with_padded_bin_id(self, root_maptree):
         path, data, bkg = root_maptree
@@ -164,11 +164,11 @@ class TestLoadMaptreeHdf5:
     def test_metadata(self, hdf5_maptree, nside):
         path, _, _ = hdf5_maptree
         meta = load_maphd5_metadata(path)
-        assert meta["analysis_bins"] == ["01"]
-        assert meta["nside"] == nside
-        assert meta["startmjd"] == pytest.approx(59000.0)
-        assert meta["stopmjd"] == pytest.approx(59001.0)
-        assert meta["ntransits"] == pytest.approx(1.0)
+        assert meta.analysis_bins == ["01"]
+        assert meta.nside == nside
+        assert meta.startmjd == pytest.approx(59000.0)
+        assert meta.stopmjd == pytest.approx(59001.0)
+        assert meta.ntransits == pytest.approx(1.0)
 
     def test_data(self, hdf5_maptree):
         path, data, bkg = hdf5_maptree

@@ -19,8 +19,9 @@ if get_option('buildtype') == 'release'
   if get_option('march_native')
     extra_flags += ['-march=native']
   endif
-  add_project_arguments(extra_flags, language: 'cpp')
 endif
+extra_flags += ['-D_GLIBCXX_ASSERTIONS=0']
+add_project_arguments(extra_flags, language: 'cpp')
 
 top_hat_smooth = py.extension_module(
   'top_hat_smooth',
