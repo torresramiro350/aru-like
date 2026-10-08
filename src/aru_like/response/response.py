@@ -62,7 +62,7 @@ def _compute_quantile_from_hist(
 
 def get_psf_containment_radii(
     response_file: Path, containment_radii_level: float = 0.68
-) -> tuple[PsfContainmentContainer, ndarrf64]:
+) -> PsfContainmentContainer:
     """Read PSF containment radii for all declination bins from the detector response file.
 
     Iterates over every fhit analysis bin and every declination bin in the response
@@ -98,12 +98,12 @@ def get_psf_containment_radii(
             )
 
         lower_edges: ndarrf64 = f["DecBins/lowerEdge"].array(library="np")
-        # upper_edges: ndarrf64 = f["DecBins/upperEdge"].array(library="np")
+        upper_edges: ndarrf64 = f["DecBins/upperEdge"].array(library="np")
 
         # read the PSF for different declination bins
-        response_data: PsfContainmentContainer = collections.OrderedDict()
+        response_containment_data = collections.OrderedDict()
         for bin_id in analysis_bins:
-            response_data[bin_id] = np.zeros(lower_edges.size)
+            response_containment_data[bin_id] = np.zeros(lower_edges.size)
             for dec_bin, _ in enumerate(lower_edges):
                 bin_name = str(bin_id).zfill(2) if _is_numeric_name else bin_id
                 dec_bin_name = str(dec_bin).zfill(2)
@@ -112,13 +112,18 @@ def get_psf_containment_radii(
                     f"dec_{dec_bin_name}/nh_{bin_name}/PSF_dec{dec_bin}_nh{bin_id}"
                 ].to_boost()
 
-                response_data[bin_id][dec_bin] = np.deg2rad(
+                response_containment_data[bin_id][dec_bin] = np.deg2rad(
                     _compute_quantile_from_hist(
                         psf_hist, containment_radii_level=containment_radii_level
                     )
                 )
+        psf_containment_container = PsfContainmentContainer(
+            lower_edges=lower_edges,
+            upper_edges=upper_edges,
+            dec_bin_containment_map=response_containment_data,
+        )
 
-        return response_data, lower_edges
+        return psf_containment_container  # , lower_edges
 
 
 def get_psf_containment_radii_single_dec_bin(
@@ -158,10 +163,10 @@ def get_psf_containment_radii_single_dec_bin(
             )
 
         lower_edges: ndarrf64 = f["DecBins/lowerEdge"].array(library="np")
-        # upper_edges: ndarrf64 = f["DecBins/upperEdge"].array(library="np")
+        upper_edges: ndarrf64 = f["DecBins/upperEdge"].array(library="np")
 
         # read the PSF for different declination bins
-        response_data: PsfContainmentContainer = collections.OrderedDict()
+        response_containment_data = collections.OrderedDict()
         dec_bin = np.searchsorted(lower_edges, source_declination, side="right") - 1
         for bin_id in analysis_bins:
             bin_name = str(bin_id).zfill(2) if _is_numeric_name else bin_id
@@ -173,10 +178,16 @@ def get_psf_containment_radii_single_dec_bin(
 
             # NOTE: generate an array assuming for each analysis bin the same
             # psf containment radius
-            response_data[bin_id] = np.deg2rad(
+            response_containment_data[bin_id] = np.deg2rad(
                 _compute_quantile_from_hist(
                     psf_hist, containment_radii_level=containment_radii_level
                 )
             )
 
-    return response_data
+        psf_containment_container = PsfContainmentContainer(
+            lower_edges=lower_edges,
+            upper_edges=upper_edges,
+            dec_bin_containment_map=response_containment_data,
+        )
+
+    return psf_containment_container

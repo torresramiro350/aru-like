@@ -29,12 +29,7 @@ from tqdm import tqdm
 from ..logging import get_logger
 from ..processing import get_exp_counts_map
 from ..smoothing import smooth_map
-from ..typing import (
-    ExpCountsMaptreeContainer,
-    MaptreeContainer,
-    PsfContainmentContainer,
-    ndarrf64,
-)
+from ..typing import ExpCountsMaptreeContainer, MaptreeContainer, ndarrf64
 from .ts_and_sig_maps import compute_null_alt_maps, get_significance_map, save_skymap
 
 logger = get_logger(__name__)
@@ -95,7 +90,7 @@ def build_exp_counts_maptree(
 
 def smooth_maptree(
     maptree: ExpCountsMaptreeContainer,
-    psf_radii_rad: PsfContainmentContainer,
+    psf_radii_rad: collections.OrderedDict,
     dec_min_deg: float,
     dec_max_deg: float,
 ) -> ExpCountsMaptreeContainer:
@@ -198,7 +193,7 @@ def run_aru_trials(
     low_fhit_bins: list[str],
     high_fhit_bins: list[str],
     n_trials: int,
-    psf_radii_rad: PsfContainmentContainer,
+    psf_radii_rad: collections.OrderedDict,
     dec_min_deg: float,
     dec_max_deg: float,
     ndof_eff: int | None = None,

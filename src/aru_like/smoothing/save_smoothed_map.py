@@ -129,22 +129,24 @@ def save_smoothed_map(
         obs_group = outmaptree.create_group("data")
         bkg_group = outmaptree.create_group("bkg")
 
-        outmaptree.attrs["nside"] = maptree_metadata["nside"]
-        outmaptree.attrs["startmjd"] = maptree_metadata["startmjd"]
-        outmaptree.attrs["stopmjd"] = maptree_metadata["stopmjd"]
-        outmaptree.attrs["ntransits"] = maptree_metadata["ntransits"]
+        outmaptree.attrs["nside"] = maptree_metadata.nside
+        outmaptree.attrs["startmjd"] = maptree_metadata.startmjd
+        outmaptree.attrs["stopmjd"] = maptree_metadata.stopmjd
+        outmaptree.attrs["ntransits"] = maptree_metadata.ntransits
 
         if source_declination is None:
-            radii_per_dec, lower_edges = get_psf_containment_radii(response_infile)
-            all_dec_bins = get_all_dec_bins(maptree_metadata["nside"], lower_edges)
+            radii_per_dec = get_psf_containment_radii(response_infile)
+            all_dec_bins = get_all_dec_bins(
+                maptree_metadata.nside, radii_per_dec.lower_edges
+            )
         else:
             radii_per_dec = get_psf_containment_radii_single_dec_bin(
                 response_infile, source_declination=source_declination
             )
 
         for bin_id in tqdm(
-            maptree_metadata["analysis_bins"],
-            total=len(maptree_metadata["analysis_bins"]),
+            maptree_metadata.analysis_bins,
+            total=len(maptree_metadata.analysis_bins),
             desc="Smoothing data and background maps",
         ):
             if str(maptree_infile).lower().endswith(".root"):
@@ -155,9 +157,11 @@ def save_smoothed_map(
 
             # NOTE: compute psf map on the fly (avoids high memory usage)
             if source_declination is None:
-                psf_radius_map = radii_per_dec[bin_id][all_dec_bins]  # ty:ignore[not-subscriptable]
+                psf_radius_map = radii_per_dec.dec_bin_containment_map[bin_id][
+                    all_dec_bins
+                ]
             else:
-                psf_radius_map = radii_per_dec[bin_id]
+                psf_radius_map = radii_per_dec.dec_bin_containment_map[bin_id]
 
             smoothed_data = smooth_map(
                 data_map,
@@ -224,15 +228,17 @@ def read_smoothed_map(
         )  # background counts for bin "0"
     """
     outmaptree_map_data: MaptreeContainer = collections.OrderedDict()
-    outmaptree_metadata = collections.OrderedDict()
+    # outmaptree_metadata = collections.OrderedDict()
     with h5py.File(smoothed_map_filepath, "r") as iohd5:
-        # read the data
-        outmaptree_metadata["nside"] = iohd5["maptree"].attrs["nside"]
-        outmaptree_metadata["startmjd"] = iohd5["maptree"].attrs["startmjd"]
-        outmaptree_metadata["stopmjd"] = iohd5["maptree"].attrs["stopmjd"]
-        outmaptree_metadata["ntransits"] = iohd5["maptree"].attrs["ntransits"]
+        outmaptree_metadata = MaptreeMetadataContainer(
+            nside=iohd5["maptree"].attrs["nside"],
+            ntransits=iohd5["maptree"].attrs["ntransits"],
+            startmjd=iohd5["maptree"].attrs["startmjd"],
+            stopmjd=iohd5["maptree"].attrs["stopmjd"],
+            analysis_bins=list(iohd5["maptree"]["data"].keys()),
+        )
 
-        for bin_id in iohd5["maptree"]["data"].keys():  # pyright: ignore[reportIndexIssue]
+        for bin_id in iohd5["maptree"]["data"].keys():
             outmaptree_map_data[bin_id] = collections.OrderedDict(
                 {
                     "data": iohd5["maptree"]["data"][bin_id][:],

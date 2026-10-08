@@ -72,9 +72,9 @@ def _estimate_ts_and_significance_from_fhit_maptree(args: argparse.Namespace) ->
         args.outdir / f"ts_skymap_{tsmap_name}_all_bins.fits.gz",
         ts_map_all,
         skymap_type="TS",
-        transits=short_term_metadata["ntransits"],
-        start_mjd=short_term_metadata["startmjd"],
-        stop_mjd=short_term_metadata["stopmjd"],
+        transits=short_term_metadata.ntransits,
+        start_mjd=short_term_metadata.startmjd,
+        stop_mjd=short_term_metadata.stopmjd,
         overwrite=True,
     )
 
@@ -85,9 +85,9 @@ def _estimate_ts_and_significance_from_fhit_maptree(args: argparse.Namespace) ->
         args.outdir / f"sigmap_skymap_{tsmap_name}_all_bins.fits.gz",
         sigmap_all,
         skymap_type="significance",
-        transits=short_term_metadata["ntransits"],
-        start_mjd=short_term_metadata["startmjd"],
-        stop_mjd=short_term_metadata["stopmjd"],
+        transits=short_term_metadata.ntransits,
+        start_mjd=short_term_metadata.startmjd,
+        stop_mjd=short_term_metadata.stopmjd,
         overwrite=True,
     )
 
@@ -103,8 +103,8 @@ def _estimate_ts_and_significance_from_fhit_maptree(args: argparse.Namespace) ->
             ts_map=ts_map_all,
             outname=f"ts_skymap_{tsmap_name}_all_bins",
             outdir=args.outdir,
-            start_time=short_term_metadata["startmjd"],
-            stop_time=short_term_metadata["stopmjd"],
+            start_time=short_term_metadata.startmjd,
+            stop_time=short_term_metadata.stopmjd,
         )
 
         logger.info("Plotting the significance map")
@@ -112,8 +112,8 @@ def _estimate_ts_and_significance_from_fhit_maptree(args: argparse.Namespace) ->
             sig_map=sigmap_all,
             outname=f"sigmap_skymap_{tsmap_name}_all_bins",
             outdir=args.outdir,
-            start_time=short_term_metadata["startmjd"],
-            stop_time=short_term_metadata["stopmjd"],
+            start_time=short_term_metadata.startmjd,
+            stop_time=short_term_metadata.stopmjd,
         )
 
     logger.info("Done")
