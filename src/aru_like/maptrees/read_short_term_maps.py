@@ -48,16 +48,6 @@ def load_maptree_metadata(dailymap_path: Path) -> MaptreeMetadataContainer:
             analysis_bins=analysis_bins,
         )
 
-        # outmaptree_metadata["nside"] = hp.npix2nside(
-        #     f[f"nHit{bin_name}/data/count"].member("fEntries")
-        # )
-        # outmaptree_metadata["startmjd"] = f["BinInfo/startMJD"].array(library="np")[0]
-        # outmaptree_metadata["stopmjd"] = f["BinInfo/stopMJD"].array(library="np")[0]
-        # outmaptree_metadata["ntransits"] = (
-        #     f["BinInfo/totalDuration"].array(library="np")[0] / 24.0
-        # )
-        # outmaptree_metadata["analysis_bins"] = analysis_bins
-
     return outmaptree_metadata
 
 
