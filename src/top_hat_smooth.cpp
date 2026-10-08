@@ -1,25 +1,65 @@
 /// @file top_hat_smooth.cpp
-/// @brief Top-hat smoother of HEALPix RING-ordered maps.
+/// @brief Top-hat (disc) smoother of HEALPix RING-ordered maps.
 ///
 ///
-/// This translation unit exposes a small pybind11 module that convolves
-/// a HEALPix map with a top-hat (disc) kernel of either a fixed angular
-/// radius or a per-pixel radius supplied as a companion map. Only pixels
-/// whose declination lies within `[dec_min_rad, dec_max_rad]` are valid;
-/// others return as `UNSEEN`. This ensures the field of view of an
-/// experiment is respected.
+/// Convolves a HEALPix map with a disc kernel of either a fixed angular radius or a
+/// per-pixel radius supplied as a companion map. Only output pixels whose declination
+/// lies within [dec_min_rad, dec_max_rad] are compute; the rest are return as UNSEEN,
+/// enforcing the field of view of the experiment.
 ///
-/// The kernel is applied directly in pixel space: for every valid output
-/// pixel, `query_disc` enumerates the neighbouring pixels within the
-/// requested radius and their values are summed.
+/// the Python entry point is:
 ///
-/// @note The output is a **sum** over the disc, not an average. This is
-/// deliberate: for a counts map whose pixels follow independent Poisson
-/// statistics, the sum over a disc is itself Poisson (mean equals variance),
-/// so the smoothed map remains valid input for Poisson likelihoods and `sqrt(N)`
-/// error propagation. Averaging by the number of pixels in the disc would
-/// introduce a `1/|D|` factor into the variance and break that property. Do not
-/// add a normalization here.
+/// @code{.python}
+///     smooth(map_in, radius_rad, dec_min_rad, dec_max_rad)
+/// @endcode
+///
+/// where radius_rad is either a positive float (scalar radius) or a 1-D
+/// Numpy array of per-pixel radii with the same length as map_in. The
+/// mdoule also exposes `set_num_threads(n)` and `get_num_threads()` for
+/// controlling the OpenMP team size.
+///
+///
+/// # Implementation
+///
+/// Two implementations of the disc sum are provided:
+///
+/// - smooth_impl_v2: the fast path. Decomposes the disc sum by HEALPix ring. Because
+/// declination is constant within a ring , the intersection of the disc with any input
+/// ring is a contiguous arc in longitude, and the sum over that arc reduces to a single
+/// prefix-sum query. Per-output pixel cost is O(N_rings_in_disc) rather than
+/// O(N_pixels_in_disc), giving roughly an order of magnitude speedup at nside = 1024 for
+/// HAWC PSF radii. This path is used whenever the radius map is constant within each ring,
+/// which is true by construction for any PSF that is a function of declination alone.
+///
+/// - smooth_impl: the fallback. A straightforward query_disc-based sum, used only when the
+/// radius map varies within a ring. Slower but imposes no structure on the radius map.
+///
+/// The dispatcher in tophat_smooth_dec_dependent selects between them after a single O(npix)
+/// constance check.
+///
+/// # Poisson statistics
+///
+/// The output is a **sum** over the disc, not an average. For a counts map whose pixels
+/// follow independent Poisson statistics, the sum over any deterministic subset of pixels is
+/// itself Poisson with mean equal to the sum of the input means. The smoothed map therefore
+/// remains valid input for Poisson likelihoods and sqrt(N) error propagation. Averaging by the
+/// number of pixels in the disc would introduce a 1/|D| factor into the variance and break
+/// that property. Do not add normalization.
+///
+/// # UNSEEN propagation
+///
+/// UNSEEN is propagated conservatively: an output pixel is set to UNSEEN whenever its disc
+/// intersects any UNSEEN pixel of the input map (inside the declination band). This is the
+/// standard convention in the HAWC, Fermi, and IceCube pipelines. It preserves the Poisson
+/// property of the surviving pixels, since their discs lie entirely within the region where
+/// the input is defined. The laternative (skipping UNSEEN pixels and returning a partial sum)
+/// would break the property, because the effective subset would depend on the data.
+///
+/// # Threading
+///
+/// All loops over pixels or rings are parallelized with OpenMP. EAch thread owns its own
+/// Healpix_Base and rangeset, so no shared writable stat is touched inside the parallel
+/// regions.
 
 #include <cstdlib>
 #include <healpix_base.h>
@@ -28,7 +68,6 @@
 #include <healpix_cxx/pointing.h>
 #include <healpix_cxx/rangeset.h>
 #include <omp.h>
-#include <print>
 #include <pybind11/cast.h>
 #include <pybind11/detail/common.h>
 #include <pybind11/numpy.h>
@@ -48,12 +87,27 @@
 
 namespace py = pybind11;
 
-const double UNSEEN{Healpix_undef}; ///< HEALPix sentinel value used to mark pixels
-                                    ///< outside the valid declination range
+/// @brief HEALPix sentinel for undefined pixels
+///
+/// Used both to mark output pixels outside the declination band and to
+/// propagate UNSEEN from the input map: an output pixel whose disc touches
+/// any UNSEEN input pixel is itself set to UNSEEN. See the file-level
+/// documentation for the full propagation policy.
+const double UNSEEN{Healpix_undef};
 
+/// @brief Precomputed ring layout for a HEALPix RING-ordered map.
+///
+/// Declination is constant within a HEALPix ring, and ring pixels are
+/// stored contiguously in RING order. The fields below exploit both facts:
+/// the declination band [dec_min, dec_max] maps to a contiguous range of ring
+/// indices, and the intersection of any disc with any input ring is a contiguous
+/// arc of pixels that can be summed with a prefix-sum query.
+///
+/// Instances are cheap to build (O(nrings) trig calls) and are constructed
+/// once per smooth() call.
 struct RingGeometry {
 
-  int nside{};
+  int nside{};               ///< HEALPix resolution parameter
   int nrings{};              ///< 4 * nside - 1
   int npix{};                ///< 12 * nside^2
   std::vector<int> start;    ///< first pixel index of ring r
@@ -61,9 +115,20 @@ struct RingGeometry {
   std::vector<double> theta; ///< colatitude of ring r
   std::vector<double> phi0;  ///< phi of first pixel in ring r
   std::vector<double> dphi;  ///< 2 * pi / n_pix[r]
-  std::vector<int> pfx_off;  ///< offset into the per-map prefix array
+  std::vector<int> pfx_off;  ///< offset of ring r into the prefix-sum array
 };
 
+/// @brief Build the ring geometry for a HEALPix map at the given nside.
+///
+/// Iterates over the 4 * nside - 1 rings, computing the starting pixel index,
+/// the pixel count, colatitude, first-pixel longitude, and longitude step of
+/// each ring. The n_pix(r) formula follows the standard RING layout: rings
+/// near the poles have 4*r pixels, equatorial rings have 4*nside, and the counts
+/// mirror back to the south pole.
+///
+///
+/// @param nside HEALPix resolution parameter (power of two, >= 1).
+/// @return Populated RingGeometry.
 [[nodiscard]] RingGeometry build_geometry(int nside) {
   RingGeometry g;
   g.nside = nside;
@@ -102,18 +167,34 @@ struct RingGeometry {
   return g;
 }
 
+/// @brief One input ring's contribution to the disc of one output ring.
+///
+/// For a given (output ring, radius) pair, the disc intersects a contiguous
+/// range of input rings. For each such ring, the intersection is a contiguous
+/// arc of pixels. This struct carries the geometry needed to reduce that arc to
+/// a single  prefix-sum query, plus the flags used for UNSEEN propagation.
+///
+/// The arc is expressed in output-pixel index j within the output ring: the
+/// arc centre in input-ring units is A*j +B, and the arc half-width is half-width.
+/// The input pixels satisfying ceil(center - half-width) <= i <= floor(center + half-width)
+/// are summed. The arc may wrap around the ring; the caller handles the moduler case.
 struct Neighbor {
-  int ring{};
-  int pfx_off{};
-  int n{}; ///< pixels in this input ring
-  bool full_ring{};
-  bool has_bad{};
+  int ring{};          ///< index of the input ring
+  int pfx_off{};       ///< offset of this ring in the prefix array
+  int n{};             ///< pixels in this input ring
+  bool full_ring{};    ///< true if the disc contains the whole ring
+  bool has_bad{};      ///< true if any pixel in this ring is UNSEEN
   double A{};          ///< dphi_out / dphi_in
   double B{};          ///< (phi0_out -phi0_in) / dphi_in
   double half_width{}; ///< acos(c) / dphi_in (partial arcs only)
-  double total{};      ///< sum of all pixels in this ring (full ring)
+  double total{};      ///< sum of all clean (non-UNSEEN) in the ring.
 };
 
+/// @brief Positive module for int.
+///
+/// @return Returns a value in [0, n) even when a is negative. Use for ring-pixel
+/// indices that may exceed the ring length or fall below zero after the arc's
+/// half-width extension.
 inline int imod(int a, int n) {
   int r = a % n;
   return r < 0 ? r + n : r;
@@ -150,11 +231,11 @@ void set_omp_threads(int n) {
 
 /// @brief Return true if @p obj is a real (float-like) scalar.
 ///
-/// Accepts Python `float`, `np.float16/32/64` and any-user defined type
-/// registered with `numbers.Real`. Rejects Python `int`, `np.int8/16/32/64`,
-/// and `bool`, because a radius in radians that is exactly an integer would
-/// be a meaningless PSF scale (>= 57 deg), and silently coercing `smooth(m, 5,...)`
-/// to 5 radians is a footgun.
+/// Accepts Python float, np.float16/32/64, and any user-defined type
+/// registered with numbers.Real. Rejects Python int, np.int8/16/32/64,
+/// and bool. A radius in radians that happens to be an integer is not
+/// a meaningful PSF scale (>=57 degrees), and silently coercing
+/// smooth(m, 5, ...) to 5 radians is a footgun.
 [[nodiscard]] bool is_real_scalar(const py::object& obj) {
   const py::module_ numbers = py::module_::import("numbers");
   return py::isinstance(obj, numbers.attr("Real")) &&
@@ -167,14 +248,13 @@ void set_omp_threads(int n) {
 ///         upper bound on the team size the next parallel region may use.
 int get_omp_threads() { return omp_get_max_threads(); }
 
-/// @brief Validate that a pixel count corresponds to a full HEALPix map.
+/// @brief Validate a pixel count as a full HEALPix map.
 ///
-/// A valid HEALPix map has `npix = 12 * nside^2` for some positive integer
-/// `nside`. This helper recovers `nside` and confirms identity exactly.
+/// A full HEALPix map has npix = 12 * nside^2 for some positive integer
+/// nside. Recovers nside and confirms the identity exactly.
 ///
 /// @param npix Number of pixels in the input map.
-/// @return The inferred `nside` on success, or a human-readable error
-///         string on failure.
+/// @return nside on success, or an error string on failure.
 [[nodiscard]] std::expected<int, std::string> validate_nside(int npix) {
   const int nside{static_cast<int>(std::round(std::sqrt(npix / 12.)))};
   if (12 * nside * nside != npix) {
@@ -183,31 +263,32 @@ int get_omp_threads() { return omp_get_max_threads(); }
   return nside;
 }
 
-/// @brief Shared implementation of the fixed- and variable-radius smoothers.
+/// @brief query_disc-based disc smoother (fallback path).
 ///
-/// Builds a validity mask for the requested declination band, then for
-/// every valid pixel queries the disc of the given radius and sums
-/// the values of the valid pixels it contains. Pixels outside the band, and
-/// pixels whose radius evaluates to a non-positive value, are written as
-/// @ref UNSEEN.
+/// Builds a validity mask for the requested declination band [ring_min, ring_max],
+/// then for every valid pixel queries the disc of the requested radius and
+/// sums the valid pixels it contains. Pixels outside the band, and pixels
+/// whose radius is non-positive or non-finite, are left at UNSEEN. Pixels
+/// whose disc intersects any UNSEEN input pixel are also set to UNSEEN.
 ///
-/// The template parameter decouples the geometry from the source of the radius,
-/// so the fixed case (constant radius) and the dec-dependent case (per-pixel radius
-/// map) share the same code path.
 ///
-/// @tparam RadiusFn Callable `double(int)` returning the smoothing radius
-///         in radians for pixel index @c i.
-/// @param g RingGeometry
-/// @param data Flat view of the input map, length `12 * nside^2`.
-/// @param dec_min_rad Lower declination bound (radians) of the valid band.
-/// @param dec_max_rad Upper declination bound (radians) of the valid band.
+/// This implementation is used only when the radius map is not constant within
+/// each ring (see tophat_smooth_dec_dependent). It is slower than
+/// smooth_impl-v2 but imposes no structure on the radius map.
+///
+/// @tparam RadiusFn Callable double(int) -> double, returning the smoothing radius
+///         in radians for pixel index i.
+/// @param g RingGeometry for the map's nside.
+/// @param data Flat view of the input map, length g.npix.
+/// @param ring_min First ring of the declination band (inclusive).
+/// @param ring_max Last ring of the declination band (inclusive).
 /// @param radius_of Radius provider invoked once per valid pixel.
-/// @return A new @c `py::array_t<double>` length of `data.size()`; invalid pixels
-///         are set to @ref UNSEEN
+/// @return New py::array_t<double> of length g.npix. Pixels outside the
+///         declination band, pixels whose radius is non-positive, and
+///         pixels whose disc intersects an UNSEEN input pixel are UNSEEN.
 template <class RadiusFn>
 py::array_t<double> smooth_impl(const RingGeometry& g, std::span<const double> data, int ring_min,
                                 int ring_max, RadiusFn&& radius_of) {
-  // Healpix_Base hbase(nside, RING, SET_NSIDE);
   const int npix = g.npix;
 
   // Declination band is a contiguous ring range, fill it in once call.
@@ -267,6 +348,36 @@ py::array_t<double> smooth_impl(const RingGeometry& g, std::span<const double> d
   return smoothed;
 }
 
+/// @brief Ring-decomposed disc smoother (fast path).
+///
+/// For each output ring in [ring_min, ring_max], computes the disc sum for
+/// every pixel in the ring using a per-ring prefix-sum decomposition of the
+/// input map. The disc sum at output pixel (r_out, j) is the sum over the
+/// input rings r_in whose colatitude satisfies |theta_out - theta_in| <= R,
+/// and, for each such ring, the sum over the contiguous arc of pixels whose index
+/// lies within  ceil(center- half_width) .. floor(center + half_width), where
+/// center = A*j + B.
+///
+/// Because each arc sum reduces to two prefix-array rads, the per-output-pixel
+/// cost  is O(N_rings_in_disc) rather than O(N_pixels_in_disc).
+///
+/// UNSEEN is propagated conservatively. A parallel array bad_pfx stores,
+/// for each ring, the running count of UNSEEN pixels; if the arc of any
+/// input ring contains at least one UNSEEN pixel, the output pixel is set to
+/// UNSEEN. Rings outside [ring_min, ring_max] are treated as zero-valued and
+/// UNSEEN-free, which is exactly the declination-cut semantics.
+///
+///
+/// @tparam RadiusFn Callable double(int) -> double, returning the smoothing
+///         radius in radians for output ring index r.
+/// @param g Ring geometry for the map's nside.
+/// @param data Pointer to the input map data, length g.npix
+/// @param ring_min First ring of the declination band (inclusive).
+/// @param ring_max Last ring of the declination band (inclusive).
+/// @param radius_of_ring Radius provider, invoked once per valid output ring.
+/// @return New py::array_t<double> of length g.npix. Pixels outside the
+///         declination band, pixels whose ring radius is non-positive, and
+///         pixels whose disc intersects an UNSEEN input pixel are UNSEEN.
 template <class RadiusFn>
 py::array_t<double> smooth_impl_v2(const RingGeometry& g, const double* __restrict__ data,
                                    int ring_min, int ring_max, RadiusFn&& radius_of_ring) {
@@ -418,12 +529,6 @@ py::array_t<double> smooth_impl_v2(const RingGeometry& g, const double* __restri
           sum += (lo_m <= hi_m)
                      ? pfx[off + hi_m + 1] - pfx[off + lo_m]
                      : (pfx[off + nb.n] - pfx[off + lo_m]) + (pfx[off + hi_m + 1] - pfx[off]);
-
-          // if (lo_m <= hi_m) {
-          //   sum += pfx[off + hi_m + 1] - pfx[off + lo_m];
-          // } else {
-          //   sum += (pfx[off + nb.n] - pfx[off + lo_m]) + (pfx[off + hi_m + 1] - pfx[off]);
-          // }
         }
         out_ptr[s_out + j] = poisoned ? UNSEEN : sum;
       }
@@ -432,11 +537,25 @@ py::array_t<double> smooth_impl_v2(const RingGeometry& g, const double* __restri
   return smoothed;
 }
 
+/// @brief Inclusive range of ring indices.
 struct RingRange {
   int lo;
   int hi;
 };
 
+/// @brief Map a declination band to a contiguous range of HEALPix rings.
+///
+/// Colatitude is monotonically non-decreasing in ring index in RING order,
+/// so the rings whose colatitude lies within [dec_to_theta(dec_max),
+/// dec_to_theta(dec_min)]
+/// form a contiguous range. This function finds it by binary search.
+///
+///
+/// @param g Ring geometry.
+/// @param dec_min Lower declination bound (radians, inclusive).
+/// @param dec_max Upper declination bound (radians, inclusive).
+/// @return Inclusive [lo, hi] ring index range.
+/// @throws std::runtime_error If the band is empty.
 RingRange dec_band_to_rings(const RingGeometry& g, double dec_min, double dec_max) {
   const double theta_min = dec_to_theta(dec_max);
   const double theta_max = dec_to_theta(dec_min);
@@ -455,21 +574,21 @@ RingRange dec_band_to_rings(const RingGeometry& g, double dec_min, double dec_ma
 
 /// @brief Top-hat smooth a map with a single, constant radius.
 ///
-/// Convenience wrapper around @ref smooth_impl for the common case where
-/// every valid pixel uses the same smoothing radius.
+/// Fast-path entry point for the common case where every valid pixel
+/// uses the same smoothing radius. Call smooth_impl_v2 directly.
 ///
-/// @param m Input HEALPix map, length `12 * nside^2`, C-contiguous.
-/// @param r Smoothing radius in radians. Must be strictly positive.
+/// @param m Input HEALPix map, length 12 * nside^2, C-contiguous.
+/// @param r Smoothing radius in radians (finite, strictly positive).
 /// @param lo Lower declination bound (radians) of the valid band.
 /// @param hi Upper declination bound (radians) of the valid band.
 /// @return Smoothed map of the same length as @p m.
 ///
-/// @throws std::runtime_error If @p r <= 0 (scalar) or non-finite,
-///         the input length overflows @c int, or if it does not
-///         correspond to a full HEALPix map.
+/// @throws std::runtime_error If r is non-positive or non-finite,
+///         the input length overflows int, or the input is not a
+///         full HEALPix map.
 auto tophat_smooth_fixed(py::array_t<double, py::array::c_style | py::array::forcecast> m, double r,
                          double lo, double hi) {
-  // validation upstream guarantess radius > 0;
+  // Reject non-finite and non-positive scalar radii up front.
   if (!(r > 0.0) || !std::isfinite(r)) {
     throw std::runtime_error("radius must be positive for a scalar radius");
   }
@@ -492,16 +611,21 @@ auto tophat_smooth_fixed(py::array_t<double, py::array::c_style | py::array::for
 }
 
 /// @brief Top-hat smooth a map with a per-pixel radius map.
-/// @param m Input HEALPix map, length `12 * nside^2`.
-/// @param radiusmap Per-pixel smoothing radii in radians, same length
-///        and layout as @p m. All entries must be strictly positive.
+///
+/// If the radius map is constant within each ring (the usual case for any
+/// declination-dependent PSF), the fast path smooth_impl_v2 is used.
+/// Otherwise falls back to the query_disc-based smooth_impl.
+///
+///
+/// @param m Input HEALPix map, length 12 * nside^2.
+/// @param radiusmap Per-pixel radii in radians, same length and layout as
+///        as @p m. All entries must be finite and strictly positive.
 /// @param lo Lower declination bound (radians) of the valid band.
 /// @param hi Upper declination bound (radians) of the valid band.
 /// @return Smoothed map of the same length as @p m
-///
-/// @throws std::runtime_error If @p radiusmap contains a non-positive entry (array),
-///         the input length overflows @c int, or if it does not correspond to a full
-///         HEALPix map.
+/// @throws std::runtime_error If @p radiusmap contains a non-positive entry or
+///         non-finite entry, the input length overflows int, the input is not
+///         a full HEALPix map, or the radius map size mismatches.
 auto tophat_smooth_dec_dependent(
     py::array_t<double, py::array::c_style | py::array::forcecast> m,
     py::array_t<double, py::array::c_style | py::array::forcecast> radiusmap, double lo,
@@ -537,7 +661,8 @@ auto tophat_smooth_dec_dependent(
 
   const auto [r_lo, r_hi] = dec_band_to_rings(g, lo, hi);
 
-  // Very ring-constancy with a small tolerance.
+  // Verify ring-constancy. Fall back to the query_disc-based path if the
+  // radius map genuinely varies within a string.
   for (int r = 0; r < g.nrings; ++r) {
     const int s = g.start[r];
     const int n = g.n_pix[r];
@@ -555,15 +680,22 @@ auto tophat_smooth_dec_dependent(
 }
 
 /// @brief Dispatch the fixed- or variable-radius smoother
-/// @param map_in Input HEALPix map, length of `12 * nside^2`.
-/// @param radius_arg Scalar radius in radians, or a Numpy array of per-pixel radii
-///                   with the same length as @p map_in.
+///
+///
+/// Accepts either a floating-poitn scalar radius or a 1-D numpy array of
+/// per-pixel radii. Integers (Python int, Numpy integer scalars, and bool)
+/// are rejected with an explaantory error, on the grounds that a radius in
+/// radians that happens to be an integer is not a meaningful PSF scale.
+///
+/// @param map_in Input HEALPix map, length of 12 * nside^2.
+/// @param radius_arg Floating-point scalar, or a 1-D Numpy array of per-pixel
+///                   radii with the same length as @p map_in.
 /// @param dec_min_rad Lower declination bound (radians).
 /// @param dec_max_rad Upper declination bound (radians).
 /// @return Smoothed map of the same length map as @p map_in.
 ///
-/// @throws std::runtime_error If @p radius_arg is neither a scalar nor a
-///        Numpy array, or if either downstream call fails validation.
+/// @throws std::runtime_error If @p radius_arg is of an unsupported type,
+///        if either downstream call fails validaton.
 [[nodiscard]] py::array_t<double>
 top_hat_smooth(py::array_t<double, py::array::c_style | py::array::forcecast> map_in,
                py::object radius_arg, double dec_min_rad, double dec_max_rad) {
@@ -588,6 +720,7 @@ top_hat_smooth(py::array_t<double, py::array::c_style | py::array::forcecast> ma
                              "if you meant degrees, convert with np.deg2rad(...)");
   }
 
+  // Reached for list, strings, None, and other non-numeric objects.
   throw std::runtime_error("radius_arg must be a Python float/int, a Numpy scalar, "
                            "or a 1-D Numpy array of per-pixel radii");
 }
@@ -595,16 +728,29 @@ top_hat_smooth(py::array_t<double, py::array::c_style | py::array::forcecast> ma
 /// @brief Python module definition.
 ///
 /// Exposes:
-///
-/// - `set_num_threads(n)` / `get_num_threads()`
-/// - `smooth(map_in, radius_rad, dec_min_rad, dec_max_rad)`
+/// - set_num_threads(n): set the OpenMP team size for subsequent calls.
+/// - get_num_threads(): query omp_get_max_threads().
+/// - smooth(map_in, radius_rad, dec_min_rad, dec_max_rad): see top_hat_smooth.
 PYBIND11_MODULE(top_hat_smooth, m) {
-  m.doc() = "HEALPix top-hat smoothing kernel";
-  m.def("set_num_threads", &set_omp_threads, py::arg("n"), "Set the number of OpenMP threads.");
-  m.def("get_num_threads", &get_omp_threads, "Get the number of OpenMP threads.");
+  m.doc() = "HEALPix top-hat (disc) smoother for RING-ordered maps.\n\n"
+            "smooth(map_in, radius_rad, dec_min_rad, dec_max_rad) convolves a map\n"
+            "with a disc of the given angular radius and returns the sum over the\n"
+            "disc at every output pixel. Pixels outside the declination band\n"
+            "[dec_min_rad, dec_max_rad], pixels whose disc intersects any UNSEEN\n"
+            "input pixel, and pixels whose radius is non-positive are returned as\n"
+            "UNSEEN. radius_rad may be a floating-point scalar or a 1-D NumPy array\n"
+            "of per-pixel radii.\n\n"
+            "The output is a sum, not an average, so Poisson statistics are\n"
+            "preserved: for a counts map, the smoothed value is itself Poisson with\n"
+            "mean equal to the smoothed expected value, and sqrt(N) error\n"
+            "propagation is valid.";
+  m.def("set_num_threads", &set_omp_threads, py::arg("n"),
+        "Set the number of OpenMP threads used by the smoothing kernel.");
+  m.def("get_num_threads", &get_omp_threads,
+        "Reutrn the maximum number of OpenMP threads the next parallel region may use.");
   m.def("smooth", &top_hat_smooth, py::arg("map_in"), py::arg("radius_rad"), py::arg("dec_min_rad"),
         py::arg("dec_max_rad"),
         "Top-hat smooth a HEALPix RING-ordered map over a disc radius (radians)\n"
-        "radius_rad can be a scalar or a Numpy array of per-pixel radii "
-        "(radians).");
+        "radius_rad can be a scalar or a 1-D Numpy array of per-pixel radii.\n"
+        "Returns the sum over the disc, with UNSEEN propagated conservatively.");
 }
