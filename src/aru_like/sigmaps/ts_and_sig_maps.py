@@ -600,11 +600,12 @@ def display_sig_source(
     # to ensure the same convention.
     lon = (ra - 360.0) if ra > 180.0 else ra
     sigmap = hp.read_map(sig_map_file, field=0)
+    sigmap_nside = hp.get_nside(sigmap)
 
     lonra: list[float] = [lon - 5.0, lon + 5.0]
     latra: list[float] = [dec - 5.0, dec + 5.0]
 
-    pix_at_source = hp.ang2pix(1024, lon, dec, lonlat=True)
+    # pix_at_source = hp.ang2pix(sigmap_nside, lon, dec, lonlat=True)
 
     sigmap_arr = hp.cartview(
         sigmap,
@@ -633,9 +634,9 @@ def display_sig_source(
 
     # NOTE: add source labels only if the catalog file is provided
     if catalog_args:
-        ra_pos: list[float] = catalog_args["source_ras"]  # pyright: ignore
-        dec_pos: list[float] = catalog_args["source_decs"]  # pyright: ignore
-        src_names: list[str] = catalog_args["sources"]  # pyright: ignore
+        ra_pos: list[float] = catalog_args["source_ras"]  # ty: ignore[invalid-assignment]
+        dec_pos: list[float] = catalog_args["source_decs"]  # ty: ignore[invalid-assignment]
+        src_names: list[str] = catalog_args["sources"]  # ty: ignore[invalid-assignment]
 
         for src_name, src_ra, src_dec in zip(src_names, ra_pos, dec_pos):
             lon = (src_ra - 360.0) if src_ra > 180.0 else src_ra
@@ -658,7 +659,7 @@ def display_sig_source(
                 )
 
                 # retrieve the significance at the current sky position
-                pix_at_source = hp.ang2pix(1024, lon, dec, lonlat=True)
+                pix_at_source = hp.ang2pix(sigmap_nside, lon, dec, lonlat=True)
                 logger.info(
                     f"Significance at source: {sigmap[pix_at_source]} for MJD: {start_mjd:.2f}"
                 )
