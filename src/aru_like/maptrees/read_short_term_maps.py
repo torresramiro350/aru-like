@@ -1,4 +1,3 @@
-import collections
 from pathlib import Path
 
 import healpy as hp
@@ -28,7 +27,7 @@ def load_maptree_metadata(dailymap_path: Path) -> MaptreeMetadataContainer:
         * ``ntransits`` — number of source transits in the observation window
         * ``analysis_bins`` — list of fhit bin id strings
     """
-    outmaptree_metadata: MaptreeMetadataContainer = collections.OrderedDict()
+    # outmaptree_metadata: MaptreeMetadataContainer = collections.OrderedDict()
     with up.open(dailymap_path, handler=up.MemmapSource) as f:
         analysis_bins: list[str] = (
             f["BinInfo/name"].array(library="np").astype(str).tolist()
@@ -41,15 +40,13 @@ def load_maptree_metadata(dailymap_path: Path) -> MaptreeMetadataContainer:
         else:
             bin_name = analysis_bins[0]
 
-        outmaptree_metadata["nside"] = hp.npix2nside(
-            f[f"nHit{bin_name}/data/count"].member("fEntries")
+        outmaptree_metadata = MaptreeMetadataContainer(
+            nside=hp.npix2nside(f[f"nHit{bin_name}/data/count"].member("fEntries")),
+            ntransits=f["BinInfo/totalDuration"].array(library="np")[0] / 24.0,
+            startmjd=f["BinInfo/startMJD"].array(library="np")[0],
+            stopmjd=f["BinInfo/stopMJD"].array(library="np")[0],
+            analysis_bins=analysis_bins,
         )
-        outmaptree_metadata["startmjd"] = f["BinInfo/startMJD"].array(library="np")[0]
-        outmaptree_metadata["stopmjd"] = f["BinInfo/stopMJD"].array(library="np")[0]
-        outmaptree_metadata["ntransits"] = (
-            f["BinInfo/totalDuration"].array(library="np")[0] / 24.0
-        )
-        outmaptree_metadata["analysis_bins"] = analysis_bins
 
     return outmaptree_metadata
 
