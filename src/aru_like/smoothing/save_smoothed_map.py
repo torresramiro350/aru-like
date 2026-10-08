@@ -1,5 +1,6 @@
 import collections
 from pathlib import Path
+from typing import Callable
 
 import h5py
 import numpy as np
@@ -22,6 +23,26 @@ from ..typing import MaptreeContainer, MaptreeMetadataContainer, ndarrf64
 from .top_hat_smoothing import smooth_map
 
 logger = get_logger(__name__)
+
+
+def _is_root(path: Path) -> bool:
+    return str(path).lower().endswith(".root")
+
+
+def _is_hdf5(path: Path) -> bool:
+    return str(path).lower().endswith((".hd5", ".hdf5"))
+
+
+def _select_maptree_loaders(matpree_infile: Path) -> tuple[Callable, Callable]:
+    if _is_root(matpree_infile):
+        return load_maptree_metadata, load_maptree_data
+    if _is_hdf5(matpree_infile):
+        return load_maphd5_metadata, load_maphd5_data
+
+    raise ValueError(
+        f"Unsupported maptree format:  {matpree_infile!s} "
+        "expected one of: .root, .hd5, .hdf5"
+    )
 
 
 def _write_smoothed_map_bin(
@@ -118,11 +139,9 @@ def save_smoothed_map(
 
     # Assuming that the user always pass a file
 
-    if str(maptree_infile).lower().endswith(".root"):
-        maptree_metadata = load_maptree_metadata(maptree_infile)
+    load_metadata, load_data = _select_maptree_loaders(maptree_infile)
 
-    if str(maptree_infile).lower().endswith(("hd5", "hdf5")):
-        maptree_metadata = load_maphd5_metadata(maptree_infile)
+    maptree_metadata = load_metadata(maptree_infile)
 
     with h5py.File(outfile_path, "w", libver="latest") as iohd5:
         outmaptree = iohd5.create_group("maptree")
@@ -149,11 +168,12 @@ def save_smoothed_map(
             total=len(maptree_metadata.analysis_bins),
             desc="Smoothing data and background maps",
         ):
-            if str(maptree_infile).lower().endswith(".root"):
-                data_map, bkg_map = load_maptree_data(Path(maptree_infile), bin_id)
-
-            if str(maptree_infile).lower().endswith(("hd5", "hdf5")):
-                data_map, bkg_map = load_maphd5_data(Path(maptree_infile), bin_id)
+            data_map, bkg_map = load_data(maptree_infile, bin_id)
+            # if str(maptree_infile).lower().endswith(".root"):
+            #     data_map, bkg_map = load_maptree_data(Path(maptree_infile), bin_id)
+            #
+            # if str(maptree_infile).lower().endswith(("hd5", "hdf5")):
+            #     data_map, bkg_map = load_maphd5_data(Path(maptree_infile), bin_id)
 
             # NOTE: compute psf map on the fly (avoids high memory usage)
             if source_declination is None:
@@ -228,7 +248,6 @@ def read_smoothed_map(
         )  # background counts for bin "0"
     """
     outmaptree_map_data: MaptreeContainer = collections.OrderedDict()
-    # outmaptree_metadata = collections.OrderedDict()
     with h5py.File(smoothed_map_filepath, "r") as iohd5:
         outmaptree_metadata = MaptreeMetadataContainer(
             nside=iohd5["maptree"].attrs["nside"],
