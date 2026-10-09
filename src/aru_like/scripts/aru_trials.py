@@ -181,7 +181,7 @@ def main() -> None:
     src_dec = args.source_declination
     # Note: if the PSF is proven to not variate across the FOV, then a single declination band
     # is selected.
-    psf_radii_rad: dict[str, float] | dict[str, ndarrf64] = {}
+    psf_radii_rad: dict[str, float] | dict[str, ndarrf64] = collections.OrderedDict()
     if src_dec is not None:
         logger.info(
             f"Computing per-bin PSF radii from response file (mid-dec={src_dec:.1f} deg)"
@@ -220,7 +220,9 @@ def main() -> None:
                     f"PSF radius not found in response file for bin '{bin_id}'. "
                     f"Available keys: {list(_radii_from_response.dec_bin_containment_map.keys())[:10]}"
                 )
-            psf_radii_rad[bin_id] = _radii_from_response[key][all_dec_bins]  # ty:ignore[not-subscriptable]
+            psf_radii_rad[bin_id] = _radii_from_response.dec_bin_containment_map[key][
+                all_dec_bins
+            ]
 
     header_meta = {
         "STARTMJD": float(metadata.startmjd),
@@ -235,7 +237,7 @@ def main() -> None:
         low_fhit_bins=args.low_bins,
         high_fhit_bins=args.high_bins,
         n_trials=args.n_trials,
-        psf_radii_rad=_radii_from_response.dec_bin_containment_map,
+        psf_radii_rad=psf_radii_rad,
         dec_min_deg=args.dec_min,
         dec_max_deg=args.dec_max,
         header_meta=header_meta,
