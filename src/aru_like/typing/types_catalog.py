@@ -1,16 +1,45 @@
 import collections
+from dataclasses import dataclass
 
 import numpy as np
-from numpy.ma import MaskedArray
 from numpy.typing import NDArray
 
-type MaskedSkyMap = MaskedArray[np.float64, np.bool_]
 type ndarrf64 = NDArray[np.float64]
 type ndarri64 = NDArray[np.int64]
 type ndarrbool = NDArray[np.bool_]
-type SkyMapList = dict[str, ndarrf64 | ndarri64]
-type UnmaskedMaptreeContainer = collections.OrderedDict[str, SkyMapList]
-type SkyMapContainer = collections.OrderedDict[str, ndarri64]
+type ExpCountsMaptreeContainer = collections.OrderedDict[str, ndarrf64]
 type MaptreeContainer = collections.OrderedDict[str, dict[str, ndarrf64]]
-type MaptreeMetadataContainer = collections.OrderedDict
-type PsfContainmentContainer = collections.OrderedDict[str, float | ndarrf64]
+
+
+@dataclass(frozen=True)
+class PsfContainmentContainer:
+    """Holds data from the PSF with the 68% containment radii per declination
+    bin
+
+    :param upper_edges: Lower boundaries for declination bands.
+    :param lower_edges: Upper boundaries for declination bands.
+    :param dec_bin_containment_map: Map of containment radii per bin,
+                                    per declination band.
+    """
+
+    upper_edges: ndarrf64
+    lower_edges: ndarrf64
+    dec_bin_containment_map: collections.OrderedDict
+
+
+@dataclass(frozen=True)
+class MaptreeMetadataContainer:
+    """Store the metadata of processed map
+
+    :param nside: HEALPix nside of map
+    :param ntransits: Number of transits per map
+    :param startmjd: Starting observation time [MJD]
+    :param stopmjd: Stopping observation time [MJD]
+    :param analysis_bins: Analysis bins
+    """
+
+    nside: int  # HEALPix nside
+    ntransits: float
+    startmjd: float
+    stopmjd: float
+    analysis_bins: list[str]

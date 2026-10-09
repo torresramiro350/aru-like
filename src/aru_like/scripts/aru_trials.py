@@ -42,14 +42,18 @@ from aru_like.response import (
 )
 from aru_like.sigmaps import plot_max_significance_distribution, run_aru_trials
 from aru_like.sigmaps.far_figures import plot_far_curve
-from aru_like.typing.types_catalog import MaptreeMetadataContainer, ndarrf64
+from aru_like.typing.types_catalog import (
+    ExpCountsMaptreeContainer,
+    MaptreeMetadataContainer,
+    ndarrf64,
+)
 
 logger = get_logger(__name__)
 
 
 def _load_maptree(
     path: Path, bin_ids: list[str]
-) -> tuple[MaptreeMetadataContainer, collections.OrderedDict[str, ndarrf64]]:
+) -> tuple[MaptreeMetadataContainer, ExpCountsMaptreeContainer]:
     """Load selected bins from a ROOT or HDF5 maptree into a MaptreeContainer."""
     container = collections.OrderedDict()
     is_root = path.name.lower().endswith(".root")
@@ -95,9 +99,7 @@ def main() -> None:
         required=True,
         help="Detector response file (ROOT) used to derive per-bin PSF smoothing radii.",
     )
-    parser.add_argument(
-        "--low-bins", dest="low_bins", type=str, nargs="+", required=True
-    )
+    parser.add_argument("--low-bins", dest="low_bins", type=str, nargs="+", required=True)
     parser.add_argument(
         "--high-bins", dest="high_bins", type=str, nargs="+", required=True
     )
@@ -179,7 +181,7 @@ def main() -> None:
     src_dec = args.source_declination
     # Note: if the PSF is proven to not variate across the FOV, then a single declination band
     # is selected.
-    psf_radii_rad: dict[str, float] | dict[str, ndarrf64] = {}
+    psf_radii_rad: dict[str, float] | dict[str, ndarrf64] = collections.OrderedDict()
     if src_dec is not None:
         logger.info(
             f"Computing per-bin PSF radii from response file (mid-dec={src_dec:.1f} deg)"
@@ -190,31 +192,43 @@ def main() -> None:
         # Response files with numeric bin IDs zero-pad to two digits (e.g. "09");
         # CLI bin IDs may not be padded. Try both forms so the lookup is robust.
         for bin_id in all_bins:
-            key = bin_id if bin_id in _radii_from_response else bin_id.zfill(2)
-            if key not in _radii_from_response:
+            key = (
+                bin_id
+                if bin_id in _radii_from_response.dec_bin_containment_map
+                else bin_id.zfill(2)
+            )
+            if key not in _radii_from_response.dec_bin_containment_map:
                 raise ValueError(
                     f"PSF radius not found in response file for bin '{bin_id}'. "
-                    f"Available keys: {list(_radii_from_response)[:10]}"
+                    f"Available keys: {list(_radii_from_response.dec_bin_containment_map.keys())[:10]}"
                 )
-            psf_radii_rad[bin_id] = float(_radii_from_response[key])
+            psf_radii_rad[bin_id] = float(
+                _radii_from_response.dec_bin_containment_map[key]
+            )
     else:
         logger.info("Computing per-pixel PSF radii from response file (all-sky mode)")
-        _radii_from_response, lower_edges = get_psf_containment_radii(args.response)
-        all_dec_bins = get_all_dec_bins(int(metadata["nside"]), lower_edges)
+        _radii_from_response = get_psf_containment_radii(args.response)
+        all_dec_bins = get_all_dec_bins(metadata.nside, _radii_from_response.lower_edges)
         for bin_id in all_bins:
-            key = bin_id if bin_id in _radii_from_response else bin_id.zfill(2)
-            if key not in _radii_from_response:
+            key = (
+                bin_id
+                if bin_id in _radii_from_response.dec_bin_containment_map
+                else bin_id.zfill(2)
+            )
+            if key not in _radii_from_response.dec_bin_containment_map:
                 raise ValueError(
                     f"PSF radius not found in response file for bin '{bin_id}'. "
-                    f"Available keys: {list(_radii_from_response)[:10]}"
+                    f"Available keys: {list(_radii_from_response.dec_bin_containment_map.keys())[:10]}"
                 )
-            psf_radii_rad[bin_id] = _radii_from_response[key][all_dec_bins]  # ty:ignore[invalid-assignment, not-subscriptable]
+            psf_radii_rad[bin_id] = _radii_from_response.dec_bin_containment_map[key][
+                all_dec_bins
+            ]
 
     header_meta = {
-        "STARTMJD": float(metadata["startmjd"]),
-        "STOPMJD": float(metadata["stopmjd"]),
-        "NTRANSITS": float(metadata["ntransits"]),
-        "NSIDE": int(metadata["nside"]),
+        "STARTMJD": float(metadata.startmjd),
+        "STOPMJD": float(metadata.stopmjd),
+        "NTRANSITS": float(metadata.ntransits),
+        "NSIDE": int(metadata.nside),
     }
 
     logger.info(f"Running {args.n_trials} ARU trials")

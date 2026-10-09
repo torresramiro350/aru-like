@@ -29,7 +29,7 @@ from tqdm import tqdm
 from ..logging import get_logger
 from ..processing import get_exp_counts_map
 from ..smoothing import smooth_map
-from ..typing import MaptreeContainer, ndarrf64
+from ..typing import ExpCountsMaptreeContainer, MaptreeContainer, ndarrf64
 from .ts_and_sig_maps import compute_null_alt_maps, get_significance_map, save_skymap
 
 logger = get_logger(__name__)
@@ -41,7 +41,7 @@ def build_exp_counts_maptree(
     long_term_maptree: MaptreeContainer,
     low_bins: list[str],
     high_bins: list[str],
-) -> tuple[collections.OrderedDict[str, ndarrf64], list[str]]:
+) -> tuple[ExpCountsMaptreeContainer, list[str]]:
     """Build per-bin unsmoothed expected-counts maps.
 
     The expected counts are ``lt_data * (st_bkg_smooth / lt_bkg_smooth)``.
@@ -61,7 +61,7 @@ def build_exp_counts_maptree(
     :return: ``(exp_counts_maptree, bin_id_list)`` where ``bin_id_list`` is
         ``low_bins + [high_bins[0]]``.
     """
-    exp_counts_maptree: collections.OrderedDict[str, ndarrf64] = collections.OrderedDict()
+    exp_counts_maptree: ExpCountsMaptreeContainer = collections.OrderedDict()
 
     for bin_id in low_bins:
         exp_counts_maptree[bin_id] = get_exp_counts_map(
@@ -89,11 +89,11 @@ def build_exp_counts_maptree(
 
 
 def smooth_maptree(
-    maptree: collections.OrderedDict[str, ndarrf64],
-    psf_radii_rad: dict[str, float] | dict[str, ndarrf64],
+    maptree: ExpCountsMaptreeContainer,
+    psf_radii_rad: collections.OrderedDict,
     dec_min_deg: float,
     dec_max_deg: float,
-) -> collections.OrderedDict[str, ndarrf64]:
+) -> ExpCountsMaptreeContainer:
     """Apply per-bin top-hat smoothing to a maptree of count maps.
 
     :param maptree: ordered dict of ``{bin_id: skymap}`` to smooth in place.
@@ -105,7 +105,7 @@ def smooth_maptree(
     """
     dec_min_rad = np.deg2rad(dec_min_deg)
     dec_max_rad = np.deg2rad(dec_max_deg)
-    smoothed: collections.OrderedDict[str, ndarrf64] = collections.OrderedDict()
+    smoothed: ExpCountsMaptreeContainer = collections.OrderedDict()
     for bin_id, skymap in maptree.items():
         smoothed[bin_id] = smooth_map(
             skymap, psf_radii_rad[bin_id], dec_min_rad, dec_max_rad
@@ -114,8 +114,8 @@ def smooth_maptree(
 
 
 def poisson_sample_data(
-    exp_counts_maptree: collections.OrderedDict[str, ndarrf64],
-) -> collections.OrderedDict[str, ndarrf64]:
+    exp_counts_maptree: ExpCountsMaptreeContainer,
+) -> ExpCountsMaptreeContainer:
     """Draw a Poisson realization of an expected-counts maptree.
 
     For each bin: ``data = Poisson(exp_counts)`` in the FOV, ``UNSEEN`` outside.
@@ -128,7 +128,7 @@ def poisson_sample_data(
     :return: new maptree of integer Poisson counts; out-of-FOV pixels are
         ``hp.UNSEEN``.
     """
-    data_maptree: collections.OrderedDict[str, ndarrf64] = collections.OrderedDict()
+    data_maptree: ExpCountsMaptreeContainer = collections.OrderedDict()
     for bin_id, exp in exp_counts_maptree.items():
         sampled = np.full_like(exp, fill_value=hp.UNSEEN)
         in_fov = exp != hp.UNSEEN
@@ -139,8 +139,8 @@ def poisson_sample_data(
 
 
 def ts_and_sig_from_data(
-    exp_cnts_maptree: collections.OrderedDict[str, ndarrf64],
-    poisson_sample_cnts_maptree: collections.OrderedDict[str, ndarrf64],
+    exp_cnts_maptree: ExpCountsMaptreeContainer,
+    poisson_sample_cnts_maptree: ExpCountsMaptreeContainer,
     low_fhit_bins: list[str],
     high_fhit_bins: list[str],
     ndof_eff: int | None = None,
@@ -189,16 +189,16 @@ def ts_and_sig_from_data(
 
 
 def run_aru_trials(
-    original_exp_maptree: collections.OrderedDict[str, ndarrf64],
+    original_exp_maptree: ExpCountsMaptreeContainer,
     low_fhit_bins: list[str],
     high_fhit_bins: list[str],
     n_trials: int,
-    psf_radii_rad: dict[str, float] | dict[str, ndarrf64],
+    psf_radii_rad: collections.OrderedDict,
     dec_min_deg: float,
     dec_max_deg: float,
     ndof_eff: int | None = None,
-    header_meta: dict | None = None,
-    source_injected_exp_maptree: collections.OrderedDict[str, ndarrf64] | None = None,
+    header_meta: dict[str, float] | None = None,
+    source_injected_exp_maptree: ExpCountsMaptreeContainer | None = None,
     disable_progress: bool = False,
     outdir_trial_maps: Path | None = None,
 ) -> Table:

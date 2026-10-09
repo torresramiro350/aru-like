@@ -35,7 +35,10 @@ class TestGetLoglikeMap:
 
 
 def _bin(data, bkg):
-    return {"data": np.array(data, dtype=np.float64), "bkg": np.array(bkg, dtype=np.float64)}
+    return {
+        "data": np.array(data, dtype=np.float64),
+        "bkg": np.array(bkg, dtype=np.float64),
+    }
 
 
 class TestGetTsMap:
