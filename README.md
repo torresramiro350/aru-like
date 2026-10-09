@@ -1,19 +1,17 @@
 
-
-<!-- toc -->
-
-- [ARU-Like](#aru-like)
-  * [Intro](#intro)
-  * [Goal](#goal)
-  * [Methodology](#methodology)
-  * [Environment](#environment)
-    + [Build and install the project](#build-and-install-the-project)
-    + [Lint, format, type check](#lint-format-type-check)
-    + [Run the code](#run-the-code)
-
-<!-- tocstop -->
-
 # ARU-Like
+
+<!--toc:start-->
+- [ARU-Like](#aru-like)
+  - [Intro](#intro)
+  - [Goal](#goal)
+  - [ARU in action](#aru-in-action)
+  - [Methodology](#methodology)
+  - [Environment](#environment)
+    - [Build and install the project](#build-and-install-the-project)
+    - [Lint, format, type check](#lint-format-type-check)
+    - [Run the code](#run-the-code)
+<!--toc:end-->
 
 ## Intro
 
@@ -29,6 +27,11 @@ and [2FAV](https://iopscience.iop.org/article/10.3847/1538-4357/aa8092) catalog 
 
 Monitor the TeV gamma-ray sky. Target wide-field-of-view experiments.
 More documentation to come later.
+
+## ARU in action
+
+ARU was used to select periods of high-emission for flaring episodes of Markarian 421 in HAWC data.
+For more details see: [arxiv:2605.23107](https://arxiv.org/abs/2605.23107).
 
 > [!CAUTION]
 > This code is its alpha release and under heavy development.
