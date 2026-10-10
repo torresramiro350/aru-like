@@ -1,8 +1,4 @@
-from .save_smoothed_map import (
-    read_smoothed_map,
-    save_smoothed_map,
-    save_smoothed_map_energy,
-)
+from .iomaps import read_smoothed_map, save_smoothed_map, save_smoothed_map_energy
 from .top_hat_smoothing import smooth_map
 
 __all__ = [

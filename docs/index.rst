@@ -21,6 +21,13 @@ for wide-field gamma-ray observatories. The key advantages for ARU:
 
     This is yet not stable code and subject to major development changes.
 
+
+ARU in action
+-------------
+
+ARU was used to select periods of high-emission for flaring episodes of Markarian 
+421 in HAWC data. For more details see: `arxiv:2605.23107 <https://arxiv.org/abs/2605.23107>`_.
+
 .. toctree::
     :hidden:
 
@@ -29,10 +36,11 @@ for wide-field gamma-ray observatories. The key advantages for ARU:
     contributing
     authors
     changelog
-    api/modules
+    api/top_hat_smooth
+    api/aru_like
 
 Indices and Tables
-==================
+------------------
 
 * :ref:`genindex`
 * :ref:`modindex`

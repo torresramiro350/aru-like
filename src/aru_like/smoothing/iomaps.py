@@ -26,14 +26,28 @@ logger = get_logger(__name__)
 
 
 def _is_root(path: Path) -> bool:
+    """Return True if ``path`` has a ``.root`` suffix, case-insenstive."""
     return str(path).lower().endswith(".root")
 
 
 def _is_hdf5(path: Path) -> bool:
+    """Return True if ``path`` has a ``.hd5`` or ``.hdf5`` suffix, case-insenstive."""
     return str(path).lower().endswith((".hd5", ".hdf5"))
 
 
 def _select_maptree_loaders(matpree_infile: Path) -> tuple[Callable, Callable]:
+    """Return the metadata and data loaders for a maptree file.
+
+    The file format is inferred from the suffix. ROOT files use
+    :func:`load_maptree_metadata` and :func:`load_maptree_data`; HDF5 files
+    use :func:`load_maphd5_metadata` and :func:`load_maphd5_data`.
+
+    :param maptree_infile: input maptree file
+    :type maptree_infile: pathlib.Path
+    :returns: a ``(load_metadata, load_data)`` pair of callables
+    :rtype: tuple[Callable, Callable]
+    :raises ValueError: if the suffix is not ``.root``, ``.hd5``, or ``.hdf5``
+    """
     if _is_root(matpree_infile):
         return load_maptree_metadata, load_maptree_data
     if _is_hdf5(matpree_infile):
@@ -48,19 +62,25 @@ def _select_maptree_loaders(matpree_infile: Path) -> tuple[Callable, Callable]:
 def _write_smoothed_map_bin(
     bin_id: str, data_group: h5py.Group, map_data: ndarrf64, data_attrs: dict
 ) -> None:
-    """Write a single smoothed skymap as a compressed HDF5 dataset within a group.
+    """Write one smoothed skymap as a compressed HDF5 dataset inside a group.
 
-    Creates a dataset named ``bin_id`` inside ``data_group``, stored with gzip
-    compression (level 4) and byte-shuffling for better compression ratios.  The
-    chunk size is set to ``npix // 12`` to align with HEALPix base pixels.
-    Each key–value pair in ``data_attrs`` is stored as a dataset attribute.
+    The dataset is named after ``bin_id`` and stored with gzip compression
+    (level 4) and byte shuffling. The chunk size is ``npix // 12``, which
+    aligns the chunks with HEALPix base pixels. Each key and value pair in
+    ``data_attrs`` is written as a dataset attribute.
 
-    :param bin_id: analysis bin identifier used as the dataset name
-    :param data_group: open HDF5 group to write into (e.g. ``maptree/data`` or
-        ``maptree/bkg``)
+    :param bin_id: analysis bin identifier, used as the dataset name
+    :type bin_id: str
+    :param data_group: open HDF5 group to write into, for example
+        ``maptree/data`` or ``maptree/bkg``
+    :type data_group: h5py.Group
     :param map_data: smoothed skymap array to store
-    :param data_attrs: metadata attributes attached to the dataset
-        (e.g. ``{"Maptype": "Observation Counts (Smoothed)"}``)
+    :type map_data: numpy.ndarray
+    :param data_attrs: metadata attributes attached to the dataset, for
+        example ``{"Maptype": "Observation Counts (Smoothed)"}``
+    :type data_attrs: dict
+    :returns: None
+    :rtype: None
     """
 
     dset_data = data_group.create_dataset(
@@ -99,8 +119,8 @@ def save_smoothed_map(
 
         maptree/
           attrs: nside, startmjd, stopmjd, ntransits
-          data/<bin_id>   — smoothed observation counts per fhit bin
-          bkg/<bin_id>    — smoothed background counts per fhit bin
+          data/<bin_id>  smoothed observation counts per fhit bin
+          bkg/<bin_id>   smoothed background counts per fhit bin
 
     The file is read by :func:`read_smoothed_map`.
 
@@ -169,11 +189,6 @@ def save_smoothed_map(
             desc="Smoothing data and background maps",
         ):
             data_map, bkg_map = load_data(maptree_infile, bin_id)
-            # if str(maptree_infile).lower().endswith(".root"):
-            #     data_map, bkg_map = load_maptree_data(Path(maptree_infile), bin_id)
-            #
-            # if str(maptree_infile).lower().endswith(("hd5", "hdf5")):
-            #     data_map, bkg_map = load_maphd5_data(Path(maptree_infile), bin_id)
 
             # NOTE: compute psf map on the fly (avoids high memory usage)
             if source_declination is None:
@@ -226,9 +241,9 @@ def read_smoothed_map(
         :func:`save_smoothed_map`
     :return: a ``(metadata, map_data)`` tuple where
 
-        * ``metadata`` — ordered dict with keys ``nside``, ``startmjd``,
+        * ``metadata`` ordered dict with keys ``nside``, ``startmjd``,
           ``stopmjd``, ``ntransits``
-        * ``map_data`` — ordered dict keyed by bin id; each value is an ordered dict
+        * ``map_data`` ordered dict keyed by bin id; each value is an ordered dict
           with keys ``"data"`` (smoothed observation counts) and ``"bkg"``
           (smoothed background counts)
 
@@ -285,7 +300,7 @@ def save_smoothed_map_energy(
 
         map/
           attrs: nside, startmjd, stopmjd, energy_min, energy_max, ntransits
-          data  — smoothed observation counts
+          data   smoothed observation counts
 
     The file is read by :func:`read_smoothed_map_energy`.
 
@@ -344,9 +359,9 @@ def read_smoothed_map_energy(
         :func:`save_smoothed_map_energy`
     :return: a ``(metadata, data)`` tuple where
 
-        * ``metadata`` — ordered dict with keys ``nside``, ``startmjd``,
+        * ``metadata``:  ordered dict with keys ``nside``, ``startmjd``,
           ``stopmjd``, ``energy_min``, ``energy_max``, ``ntransits``
-        * ``data`` — smoothed observation counts array
+        * ``data`` smoothed observation counts array
 
     Example usage:
 

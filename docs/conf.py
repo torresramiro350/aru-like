@@ -14,7 +14,12 @@ release = "0.1.0"
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
 
-extensions = ["sphinx.ext.autodoc", "sphinx.ext.viewcode"]
+extensions = ["sphinx.ext.autodoc", "sphinx.ext.viewcode", "breathe"]
+
+breathe_projects = {"top_hat_smooth": "./doxygen/xml"}
+breathe_default_project = "top_hat_smooth"
+primary_domain = "py"
+highlight_language = "python"
 
 
 templates_path = ["_templates"]

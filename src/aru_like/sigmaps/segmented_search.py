@@ -195,15 +195,9 @@ def blind_search(
     """Photutils segmentation-based blind search on a HEALPix significance map.
 
     Reads the map from ``skymap_filepath`` and delegates to
-    :func:`blind_search_segmentation_on_array`. See that function for full
-    parameter documentation.
+    :func:`blind_search_on_array`, which documents all parameters.
 
     :param skymap_filepath: Path to a HEALPix FITS significance map.
-    :param src_pix_radius: Expected source radius in projected pixels.
-    :param threshold: Detection threshold in map units (sigma).
-    :param test_radius: Angular half-size of each reprojection patch.
-    :param resolution: Angular size of one projected pixel.
-    :return: Averaged source catalog as an astropy Table, or ``None``.
     """
     skymap = hp.read_map(skymap_filepath)
     return blind_search_on_array(
