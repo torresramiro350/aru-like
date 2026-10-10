@@ -21,6 +21,8 @@ breathe_default_project = "top_hat_smooth"
 primary_domain = "py"
 highlight_language = "python"
 
+autodoc_default_options = {"members": True, "no-index": True}
+
 
 templates_path = ["_templates"]
 exclude_patterns = []
