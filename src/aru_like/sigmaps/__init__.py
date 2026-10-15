@@ -1,11 +1,9 @@
-from .blind_search import blind_search, blind_search_on_array
 from .far_figures import (
     plot_far_curve,
     plot_max_significance_distribution,
     plot_null_sig_distribution,
-    # plot_position_recovery,
-    # plot_efficiency_vs_flux,
 )
+from .segmented_search import blind_search, blind_search_on_array
 from .trials import (
     build_exp_counts_maptree,
     poisson_sample_data,

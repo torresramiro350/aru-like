@@ -26,14 +26,28 @@ logger = get_logger(__name__)
 
 
 def _is_root(path: Path) -> bool:
+    """Return True if ``path`` has a ``.root`` suffix, case-insenstive."""
     return str(path).lower().endswith(".root")
 
 
 def _is_hdf5(path: Path) -> bool:
+    """Return True if ``path`` has a ``.hd5`` or ``.hdf5`` suffix, case-insenstive."""
     return str(path).lower().endswith((".hd5", ".hdf5"))
 
 
 def _select_maptree_loaders(matpree_infile: Path) -> tuple[Callable, Callable]:
+    """Return the metadata and data loaders for a maptree file.
+
+    The file format is inferred from the suffix. ROOT files use
+    :func:`load_maptree_metadata` and :func:`load_maptree_data`; HDF5 files
+    use :func:`load_maphd5_metadata` and :func:`load_maphd5_data`.
+
+    :param maptree_infile: input maptree file
+    :type maptree_infile: pathlib.Path
+    :returns: a ``(load_metadata, load_data)`` pair of callables
+    :rtype: tuple[Callable, Callable]
+    :raises ValueError: if the suffix is not ``.root``, ``.hd5``, or ``.hdf5``
+    """
     if _is_root(matpree_infile):
         return load_maptree_metadata, load_maptree_data
     if _is_hdf5(matpree_infile):
@@ -48,19 +62,25 @@ def _select_maptree_loaders(matpree_infile: Path) -> tuple[Callable, Callable]:
 def _write_smoothed_map_bin(
     bin_id: str, data_group: h5py.Group, map_data: ndarrf64, data_attrs: dict
 ) -> None:
-    """Write a single smoothed skymap as a compressed HDF5 dataset within a group.
+    """Write one smoothed skymap as a compressed HDF5 dataset inside a group.
 
-    Creates a dataset named ``bin_id`` inside ``data_group``, stored with gzip
-    compression (level 4) and byte-shuffling for better compression ratios.  The
-    chunk size is set to ``npix // 12`` to align with HEALPix base pixels.
-    Each key–value pair in ``data_attrs`` is stored as a dataset attribute.
+    The dataset is named after ``bin_id`` and stored with gzip compression
+    (level 4) and byte shuffling. The chunk size is ``npix // 12``, which
+    aligns the chunks with HEALPix base pixels. Each key and value pair in
+    ``data_attrs`` is written as a dataset attribute.
 
-    :param bin_id: analysis bin identifier used as the dataset name
-    :param data_group: open HDF5 group to write into (e.g. ``maptree/data`` or
-        ``maptree/bkg``)
+    :param bin_id: analysis bin identifier, used as the dataset name
+    :type bin_id: str
+    :param data_group: open HDF5 group to write into, for example
+        ``maptree/data`` or ``maptree/bkg``
+    :type data_group: h5py.Group
     :param map_data: smoothed skymap array to store
-    :param data_attrs: metadata attributes attached to the dataset
-        (e.g. ``{"Maptype": "Observation Counts (Smoothed)"}``)
+    :type map_data: numpy.ndarray
+    :param data_attrs: metadata attributes attached to the dataset, for
+        example ``{"Maptype": "Observation Counts (Smoothed)"}``
+    :type data_attrs: dict
+    :returns: None
+    :rtype: None
     """
 
     dset_data = data_group.create_dataset(
@@ -84,40 +104,52 @@ def save_smoothed_map(
     declination_range_max: float,
     source_declination: float | None = None,
 ):
-    """Smooth fhit-binned data and background skymaps and write them to an HDF5 file.
+    """Smooth fhit-binned data and background skymaps and write them to HDF5.
 
-    Iterates over every fhit analysis bin in the maptree and applies a top-hat
-    smoothing kernel.  The smoothing radius for the data map is derived from the PSF
-    68% containment radius at each pixel's declination bin (per-pixel radius map).
-    When ``source_declination`` is given, a single radius evaluated at that declination
-    replaces the per-pixel map, which is faster and appropriate for pointed analyses.
-    Background maps are always smoothed with a fixed 5° radius regardless of
+    The function iterates over every fhit analysis bin in the maptree and
+    applies a top-hat smoothing kernel. The radius for the data map comes
+    from the PSF 68 percent containment radius at each pixel's declination
+    bin, which produces a per-pixel radius map. When ``source_declination``
+    is given, a single radius evaluated at that declination replaces the
+    per-pixel map. This is faster and suits pointed analyses. Background
+    maps are always smoothed with a fixed 5 degree radius, regardless of
     ``source_declination``.
 
-    Both ROOT (``.root``) and HDF5 (``.hd5`` / ``.hdf5``) maptree formats are
-    supported.  The output HDF5 file has the following structure::
+    Both ROOT (``.root``) and HDF5 (``.hd5`` or ``.hdf5``) maptree formats
+    are supported. The output HDF5 file has this structure::
 
         maptree/
           attrs: nside, startmjd, stopmjd, ntransits
-          data/<bin_id>   — smoothed observation counts per fhit bin
-          bkg/<bin_id>    — smoothed background counts per fhit bin
+          data/<bin_id>  smoothed observation counts per fhit bin
+          bkg/<bin_id>   smoothed background counts per fhit bin
 
     The file is read by :func:`read_smoothed_map`.
 
-    :param maptree_infile: input maptree file (``.root``, ``.hd5``, or ``.hdf5``)
-    :param response_infile: detector response file used to derive PSF containment
-        radii per declination bin
+    :param maptree_infile: input maptree file (``.root``, ``.hd5``, or
+        ``.hdf5``)
+    :type maptree_infile: pathlib.Path
+    :param response_infile: detector response file used to derive PSF
+        containment radii per declination bin
+    :type response_infile: pathlib.Path
     :param outfile_path: destination path for the output HDF5 file
-    :param declination_range_min: lower bound of the declination ROI [degrees]
-    :param declination_range_max: upper bound of the declination ROI [degrees]
-    :param source_declination: if given, use a single PSF radius evaluated at this
-        declination [degrees] for all pixels rather than a per-pixel radius map
+    :type outfile_path: pathlib.Path
+    :param declination_range_min: lower bound of the declination ROI, in
+        degrees
+    :type declination_range_min: float
+    :param declination_range_max: upper bound of the declination ROI, in
+        degrees
+    :type declination_range_max: float
+    :param source_declination: if given, use a single PSF radius evaluated at
+        this declination, in degrees, for all pixels instead of a per-pixel
+        radius map. Defaults to ``None``.
+    :type source_declination: float or None
+    :returns: None
+    :rtype: None
 
-    Example usage:
+    **Example: all-sky analysis with a per-pixel PSF radius**
 
     .. code-block:: python
 
-        # All-sky analysis: per-pixel PSF radius from the response file
         save_smoothed_map(
             maptree_infile=Path("maptree.root"),
             response_infile=Path("detector_response.root"),
@@ -126,7 +158,10 @@ def save_smoothed_map(
             declination_range_max=64.0,
         )
 
-        # Pointed analysis: single radius at the source declination
+    **Example: pointed analysis with a single radius at the source declination**
+
+    .. code-block:: python
+
         save_smoothed_map(
             maptree_infile=Path("maptree.hd5"),
             response_infile=Path("detector_response.root"),
@@ -169,11 +204,6 @@ def save_smoothed_map(
             desc="Smoothing data and background maps",
         ):
             data_map, bkg_map = load_data(maptree_infile, bin_id)
-            # if str(maptree_infile).lower().endswith(".root"):
-            #     data_map, bkg_map = load_maptree_data(Path(maptree_infile), bin_id)
-            #
-            # if str(maptree_infile).lower().endswith(("hd5", "hdf5")):
-            #     data_map, bkg_map = load_maphd5_data(Path(maptree_infile), bin_id)
 
             # NOTE: compute psf map on the fly (avoids high memory usage)
             if source_declination is None:
@@ -216,23 +246,26 @@ def save_smoothed_map(
 def read_smoothed_map(
     smoothed_map_filepath: Path,
 ) -> tuple[MaptreeMetadataContainer, MaptreeContainer]:
-    """Load a smoothed fhit-binned maptree produced by :func:`save_smoothed_map`.
+    """Load a smoothed fhit-binned maptree written by :func:`save_smoothed_map`.
 
-    Reads the HDF5 file and returns the observation metadata and the per-bin smoothed
-    maps as nested ordered dicts.  Both the data (observation counts) and background
-    counts are loaded for every fhit bin present in the file.
+    The function reads the HDF5 file and returns the observation metadata
+    and the per-bin smoothed maps as nested ordered dicts. Both the data
+    (observation counts) and the background counts are loaded for every
+    fhit bin present in the file.
 
     :param smoothed_map_filepath: path to the HDF5 file written by
         :func:`save_smoothed_map`
-    :return: a ``(metadata, map_data)`` tuple where
+    :type smoothed_map_filepath: pathlib.Path
+    :returns: a ``(metadata, map_data)`` tuple, where
 
-        * ``metadata`` — ordered dict with keys ``nside``, ``startmjd``,
-          ``stopmjd``, ``ntransits``
-        * ``map_data`` — ordered dict keyed by bin id; each value is an ordered dict
-          with keys ``"data"`` (smoothed observation counts) and ``"bkg"``
-          (smoothed background counts)
+        * ``metadata`` is an ordered dict with keys ``nside``, ``startmjd``,
+          ``stopmjd``, and ``ntransits``
+        * ``map_data`` is an ordered dict keyed by bin id. Each value is an
+          ordered dict with keys ``"data"`` (smoothed observation counts) and
+          ``"bkg"`` (smoothed background counts).
+    :rtype: tuple[MaptreeMetadataContainer, MaptreeContainer]
 
-    Example usage:
+    **Example**
 
     .. code-block:: python
 
@@ -277,31 +310,41 @@ def save_smoothed_map_energy(
     """Smooth an energy-binned gamma-ray skymap and write it to an HDF5 file.
 
     Unlike :func:`save_smoothed_map`, which iterates over fhit analysis bins,
-    this function operates on a single map built from gamma-ray events selected
-    within an energy range.  There is no fhit-bin dimension; a single fixed PSF
-    radius applies uniformly to all pixels (no per-declination radius map is used).
+    this function operates on a single map built from gamma-ray events
+    selected within an energy range. There is no fhit-bin dimension, and a
+    single fixed PSF radius applies to all pixels. No per-declination radius
+    map is used.
 
-    The output HDF5 file has the following structure::
+    The output HDF5 file has this structure::
 
         map/
           attrs: nside, startmjd, stopmjd, energy_min, energy_max, ntransits
-          data  — smoothed observation counts
+          data   smoothed observation counts
 
     The file is read by :func:`read_smoothed_map_energy`.
 
     :param map_filepath: path to the input energy-binned map file
-    :param psf_radius: top-hat smoothing radius [degrees]
-    :param declination_range_min: lower bound of the declination ROI [degrees]
-    :param declination_range_max: upper bound of the declination ROI [degrees]
+    :type map_filepath: pathlib.Path
+    :param psf_radius: top-hat smoothing radius, in degrees
+    :type psf_radius: float
+    :param declination_range_min: lower bound of the declination ROI, in
+        degrees
+    :type declination_range_min: float
+    :param declination_range_max: upper bound of the declination ROI, in
+        degrees
+    :type declination_range_max: float
     :param outfile_path: destination path for the output HDF5 file
+    :type outfile_path: pathlib.Path
+    :returns: None
+    :rtype: None
 
-    Example usage:
+    **Example**
 
     .. code-block:: python
 
         save_smoothed_map_energy(
             map_filepath=Path("energy_map_1-10TeV.hd5"),
-            psf_radius=0.5,  # 0.5° top-hat smoothing radius
+            psf_radius=0.5,  # 0.5 deg top-hat smoothing radius
             declination_range_min=-26.0,
             declination_range_max=64.0,
             outfile_path=Path("smoothed_energy_map_1-10TeV.hd5"),
@@ -338,17 +381,19 @@ def save_smoothed_map_energy(
 def read_smoothed_map_energy(
     smoothed_map_filepath: Path,
 ) -> tuple[dict[str, float], ndarrf64]:
-    """Load a smoothed energy-binned skymap produced by :func:`save_smoothed_map_energy`.
+    """Load a smoothed energy-binned skymap written by :func:`save_smoothed_map_energy`.
 
     :param smoothed_map_filepath: path to the HDF5 file written by
         :func:`save_smoothed_map_energy`
-    :return: a ``(metadata, data)`` tuple where
+    :type smoothed_map_filepath: pathlib.Path
+    :returns: a ``(metadata, data)`` tuple, where
 
-        * ``metadata`` — ordered dict with keys ``nside``, ``startmjd``,
-          ``stopmjd``, ``energy_min``, ``energy_max``, ``ntransits``
-        * ``data`` — smoothed observation counts array
+        * ``metadata`` is an ordered dict with keys ``nside``, ``startmjd``,
+          ``stopmjd``, ``energy_min``, ``energy_max``, and ``ntransits``
+        * ``data`` is the smoothed observation counts array
+    :rtype: tuple[dict[str, float], numpy.ndarray]
 
-    Example usage:
+    **Example**
 
     .. code-block:: python
 

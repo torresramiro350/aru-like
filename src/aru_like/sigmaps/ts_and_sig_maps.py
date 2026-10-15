@@ -19,22 +19,30 @@ logger = get_logger(__name__)
 def get_loglike_map(
     expected_obs_map: ndarrf64, short_term_map: ndarrf64
 ) -> tuple[ndarrf64, ...]:
-    """Compute the per-pixel Poisson log-likelihood under the null and alternative
-    hypotheses.
+    """Compute the per-pixel Poisson log-likelihood under two hypotheses.
 
-    * **Null hypothesis**: the short-term counts are drawn from a Poisson distribution
-      whose mean equals the expected counts (constant, steady emission).
-    * **Alternative hypothesis**: the most favourable Poisson mean equals the observed
-      counts themselves (i.e. the maximum-likelihood estimator), which absorbs any
-      potential flaring excess.
+    The two hypotheses are:
 
-    Pixels that are masked (``hp.UNSEEN``) in either input map are set to ``hp.UNSEEN``
-    in both output arrays.
+    * **Null**: the short-term counts are drawn from a Poisson distribution
+      whose mean equals the expected counts, that is, constant steady
+      emission.
+    * **Alternative**: the most favorable Poisson mean equals the observed
+      counts themselves, which is the maximum-likelihood estimator. This
+      absorbs any potential flaring excess.
 
-    :param expected_obs_map: expected counts per pixel from the background model
-    :param short_term_map: observed counts per pixel in the short-term sky map
-    :return: ``(null_loglike, alt_loglike)`` — per-pixel log-likelihood arrays under
-        the null and alternative hypotheses, respectively
+    Pixels that are masked with ``hp.UNSEEN`` in either input map are set to
+    ``hp.UNSEEN`` in both output arrays.
+
+    :param expected_obs_map: expected counts per pixel from the background
+        model
+    :type expected_obs_map: numpy.ndarray
+    :param short_term_map: observed counts per pixel in the short-term sky
+        map
+    :type short_term_map: numpy.ndarray
+    :returns: a ``(null_loglike, alt_loglike)`` tuple of per-pixel
+        log-likelihood arrays under the null and alternative hypotheses,
+        respectively
+    :rtype: tuple[numpy.ndarray, numpy.ndarray]
     """
 
     mask = (expected_obs_map == hp.UNSEEN) | (short_term_map == hp.UNSEEN)
@@ -59,23 +67,28 @@ def compute_null_alt_maps(
     low_fhit_bins: list[str],
     high_fhit_bins: list[str],
 ) -> tuple[ndarrf64, ndarrf64]:
-    """Sum per-bin log-likelihoods into total null/alternative maps.
+    """Sum per-bin log-likelihoods into total null and alternative maps.
 
-    Shared reduction behind both :func:`get_ts_map` and
-    ``ts_and_sig_from_data``: low-fhit bins are summed individually; high-fhit
-    bins are summed into one combined ``(exp, obs)`` pair before its
-    log-likelihood is added in. Callers differ only in how the per-bin
-    ``(exp, obs)`` pairs are produced.
+    This is the shared reduction behind :func:`get_ts_map` and
+    ``ts_and_sig_from_data``. Low-fhit bins are summed individually.
+    High-fhit bins are summed into one combined ``(exp, obs)`` pair before
+    its log-likelihood is computed and added in. Callers differ only in how
+    the per-bin ``(exp, obs)`` pairs are produced.
 
-    :param obs_and_exp_bin_maps: per-bin ``(expected_counts_map, observed_map)``
-        pairs, keyed by bin id. Must contain an entry for every id in
-        *low_fhit_bins* and *high_fhit_bins*.
-    :param low_fhit_bins: bin ids processed individually.
-    :param high_fhit_bins: bin ids combined into a single ``(exp, obs)`` pair
-        before their log-likelihood is computed.
-    :return: ``(null_loglike_tot, alt_loglike_tot)`` summed log-likelihood
-        maps, in-FOV pixels only (out-of-FOV pixels are left at ``0.0``; the
-        caller applies its own ``hp.UNSEEN`` mask).
+    :param obs_and_exp_bin_maps: per-bin
+        ``(expected_counts_map, observed_map)`` pairs, keyed by bin id. Must
+        contain an entry for every id in ``low_fhit_bins`` and
+        ``high_fhit_bins``.
+    :type obs_and_exp_bin_maps: dict[str, tuple[numpy.ndarray, numpy.ndarray]]
+    :param low_fhit_bins: bin ids processed individually
+    :type low_fhit_bins: list[str]
+    :param high_fhit_bins: bin ids combined into a single ``(exp, obs)``
+        pair before their log-likelihood is computed
+    :type high_fhit_bins: list[str]
+    :returns: a ``(null_loglike_tot, alt_loglike_tot)`` tuple of summed
+        log-likelihood maps, over in-FOV pixels only. Out-of-FOV pixels are
+        left at ``0.0``; the caller applies its own ``hp.UNSEEN`` mask.
+    :rtype: tuple[numpy.ndarray, numpy.ndarray]
     """
     valid = obs_and_exp_bin_maps[low_fhit_bins[0]][1] != hp.UNSEEN
     null_tot = np.zeros_like(obs_and_exp_bin_maps[low_fhit_bins[0]][1], dtype=float)
@@ -107,34 +120,42 @@ def get_ts_map(
     high_bins: list[str],
     disable_progress: bool = False,
 ) -> ndarrf64:
-    """Compute the per-pixel test statistic (TS) map as a log-likelihood ratio over all
-    analysis bins.
+    """Compute the per-pixel test statistic (TS) map across all analysis bins.
 
-    The TS is defined as:
+    The TS is a log-likelihood ratio over every analysis bin:
 
     .. math::
 
         \\mathrm{TS} = 2\\,(\\ln\\mathcal{L}_\\mathrm{alt} - \\ln\\mathcal{L}_\\mathrm{null})
 
-    where the log-likelihoods are summed over every analysis bin.  A positive TS indicates
-    that the data favour the alternative (flaring) hypothesis over the null (steady
-    emission) hypothesis.  Out-of-FOV pixels (``hp.UNSEEN``) are preserved.
+    A positive TS means the data favor the alternative (flaring) hypothesis
+    over the null (steady emission) hypothesis. Out-of-FOV pixels are
+    preserved as ``hp.UNSEEN``.
 
-    Per-bin expected-counts maps are derived from *short_term_maptree* and
-    *long_term_maptree* via :func:`~aru_like.processing.get_exp_counts_map`,
-    then reduced to the TS map by :func:`compute_null_alt_maps`: low-fhit
-    bins are each processed individually, high-fhit bins (low statistics) are
-    summed into a single combined map before their log-likelihood is
-    computed, then added to the running total alongside the low-fhit bins.
+    Per-bin expected-counts maps are derived from ``short_term_maptree`` and
+    ``long_term_maptree`` through
+    :func:`~aru_like.processing.get_exp_counts_map`, then reduced to the TS
+    map by :func:`compute_null_alt_maps`. Low-fhit bins are each processed
+    individually. High-fhit bins, which have low statistics, are summed into
+    a single combined map before their log-likelihood is computed, then
+    added to the running total alongside the low-fhit bins.
 
-    :param short_term_maptree: per-bin short-term ``{"data": .., "bkg": ..}`` maps keyed by
-        bin id
-    :param long_term_maptree: per-bin long-term ``{"data": .., "bkg": ..}`` maps keyed by
-        bin id
+    :param short_term_maptree: per-bin short-term ``{"data": .., "bkg": ..}``
+        maps keyed by bin id
+    :type short_term_maptree: MaptreeContainer
+    :param long_term_maptree: per-bin long-term ``{"data": .., "bkg": ..}``
+        maps keyed by bin id
+    :type long_term_maptree: MaptreeContainer
     :param low_bins: ordered list of low-fhit bin ids, processed individually
-    :param high_bins: ordered list of high-fhit bin ids, combined into one map before use
-    :param disable_progress: disable the tqdm progress bars
-    :return: TS map with ``hp.UNSEEN`` for out-of-FOV pixels
+    :type low_bins: list[str]
+    :param high_bins: ordered list of high-fhit bin ids, combined into one
+        map before use
+    :type high_bins: list[str]
+    :param disable_progress: disable the tqdm progress bars. Defaults to
+        ``False``.
+    :type disable_progress: bool
+    :returns: TS map with ``hp.UNSEEN`` for out-of-FOV pixels
+    :rtype: numpy.ndarray
     """
     from tqdm import tqdm
 
@@ -181,25 +202,31 @@ def get_ts_map(
 
 
 def get_ts_map_fava(null_hyp_map: ndarrf64, alt_hyp_map: ndarrf64) -> ndarrf64:
-    """Compute the per-pixel test statistic (TS) map for energy-binned gamma-ray maps.
+    """Compute the per-pixel test statistic (TS) map for energy-binned maps.
 
-    Unlike :func:`get_ts_map`, which sums log-likelihoods across fhit analysis bins,
-    this function operates on maps built from gamma-ray events selected within a single
-    energy range.  There is no fhit-bin dimension: the input maps already represent the
-    full log-likelihood contribution for that energy selection, so no further summation
-    is needed.
+    Unlike :func:`get_ts_map`, which sums log-likelihoods across fhit
+    analysis bins, this function operates on maps built from gamma-ray events
+    selected within a single energy range. There is no fhit-bin dimension.
+    The input maps already hold the full log-likelihood contribution for that
+    energy selection, so no further summation is needed.
 
-    The TS is defined as:
+    The TS is a log-likelihood ratio:
 
     .. math::
 
         \\mathrm{TS} = 2\\,(\\ln\\mathcal{L}_\\mathrm{alt} - \\ln\\mathcal{L}_\\mathrm{null})
 
-    Out-of-FOV pixels (``hp.UNSEEN``) in ``null_hyp_map`` are preserved.
+    Out-of-FOV pixels, marked with ``hp.UNSEEN`` in ``null_hyp_map``, are
+    preserved.
 
-    :param null_hyp_map: null-hypothesis log-likelihood map for the energy-selected events
-    :param alt_hyp_map: alternative-hypothesis log-likelihood map for the energy-selected events
-    :return: TS map with ``hp.UNSEEN`` for out-of-FOV pixels
+    :param null_hyp_map: null-hypothesis log-likelihood map for the
+        energy-selected events
+    :type null_hyp_map: numpy.ndarray
+    :param alt_hyp_map: alternative-hypothesis log-likelihood map for the
+        energy-selected events
+    :type alt_hyp_map: numpy.ndarray
+    :returns: TS map with ``hp.UNSEEN`` for out-of-FOV pixels
+    :rtype: numpy.ndarray
     """
     valid = null_hyp_map != hp.UNSEEN
     llratio = -2 * (null_hyp_map - alt_hyp_map)
@@ -215,26 +242,38 @@ def get_significance_map(
 ) -> ndarrf64:
     """Convert a TS map to a significance map in Gaussian standard deviations.
 
-    The conversion is split into three TS regimes to avoid numerical infinities that
-    arise when mapping extreme chi-squared quantiles through the normal inverse CDF:
+    The conversion is split into three TS regimes so that extreme chi-squared
+    quantiles can be mapped through the normal inverse CDF without numerical
+    infinities.
 
-    * **Low** (TS ≤ ``low_ts_threshold``): exact conversion via
+    * **Low**, TS <= ``low_ts_threshold``: exact conversion through
       ``norm.isf(chi2.sf(TS, ndof_eff))``.
-    * **Mid** (``low_ts_threshold`` < TS ≤ ``high_threshold``): re-maps through a
-      1-DOF chi-squared to avoid overflow while preserving the p-value ordering.
-    * **High** (TS > ``high_threshold``): linear approximation
+    * **Mid**, ``low_ts_threshold`` < TS <= ``high_threshold``: remaps through
+      a 1-DOF chi-squared. This avoids overflow while preserving the p-value
+      ordering.
+    * **High**, TS > ``high_threshold``: linear approximation
       ``0.968 * sqrt(TS)``, valid in the tail where the chi-squared becomes
       approximately Gaussian.
 
-    Out-of-FOV pixels (``hp.UNSEEN``) in ``llratio`` are preserved.
+    Out-of-FOV pixels, marked with ``hp.UNSEEN`` in ``llratio``, are
+    preserved.
 
     :param llratio: TS map (log-likelihood ratio) for the full sky
-    :param ndof_eff: effective degrees of freedom of the chi-squared distribution.
-        Ideally equals the number of analysis bins, but bins with very low statistics
-        contribute less than a full degree of freedom.
-    :param low_ts_threshold: upper bound of the low-TS regime
-    :param high_threshold: lower bound of the high-TS regime (linear approximation)
-    :return: significance map in Gaussian sigmas, with ``hp.UNSEEN`` for masked pixels
+    :type llratio: numpy.ndarray
+    :param ndof_eff: effective degrees of freedom of the chi-squared
+        distribution. Ideally this equals the number of analysis bins, but
+        bins with very low statistics contribute less than a full degree of
+        freedom. Defaults to ``22``.
+    :type ndof_eff: int
+    :param low_ts_threshold: upper bound of the low-TS regime. Defaults to
+        ``110``.
+    :type low_ts_threshold: float
+    :param high_threshold: lower bound of the high-TS regime, where the
+        linear approximation is used. Defaults to ``1200``.
+    :type high_threshold: float
+    :returns: significance map in Gaussian sigmas, with ``hp.UNSEEN`` for
+        masked pixels
+    :rtype: numpy.ndarray
     """
     significance: ndarrf64 = np.full_like(llratio, fill_value=hp.UNSEEN)
 
@@ -278,18 +317,38 @@ def save_skymap(
 ) -> None:
     """Write a processed skymap to a FITS file using HEALPix RING ordering.
 
-    The map is saved via ``healpy`` and the primary HDU header is extended with
-    observation metadata (``STARTMJD``, ``STOPMJD``, ``transits``, ``NSIDE``,
-    ``ORDERING``, ``COORDSYS``, ``DATE``).
+    The map is saved through ``healpy``. The primary HDU header is extended
+    with observation metadata: ``STARTMJD``, ``STOPMJD``, ``TRANSITS``,
+    ``NSIDE``, ``ORDERING``, ``COORDSYS``, and ``DATE``. When both
+    ``energy_min`` and ``energy_max`` are given, the header also gets
+    ``ENERGY_MIN`` and ``ENERGY_MAX``.
 
     :param path_to_file: destination path for the output FITS file
-    :param ts_map: skymap array to store; may contain TS or significance values
-    :param start_mjd: start of the observation window [MJD]
-    :param stop_mjd: end of the observation window [MJD]
+    :type path_to_file: pathlib.Path
+    :param ts_map: skymap array to store. May hold TS or significance values.
+    :type ts_map: numpy.ndarray
+    :param start_mjd: start of the observation window, in MJD
+    :type start_mjd: float
+    :param stop_mjd: end of the observation window, in MJD
+    :type stop_mjd: float
     :param transits: number of source transits within the observation window
-    :param overwrite: overwrite an existing file at ``path_to_file`` if ``True``
-    :param skymap_type: label for the stored column — ``"TS"`` writes a TS map,
-        any other value writes a significance map (column unit: ``sigmas``)
+    :type transits: float
+    :param energy_min: lower bound of the energy range, if applicable.
+        Defaults to ``None``.
+    :type energy_min: float or None
+    :param energy_max: upper bound of the energy range, if applicable.
+        Defaults to ``None``.
+    :type energy_max: float or None
+    :param overwrite: overwrite an existing file at ``path_to_file`` when
+        ``True``. Defaults to ``True``.
+    :type overwrite: bool
+    :param skymap_type: label for the stored column. ``"TS"`` writes a TS map
+        with unit ``--``. Any other value writes a significance map with
+        column name ``Significance`` and unit ``sigmas``. Defaults to
+        ``"TS"``.
+    :type skymap_type: str
+    :returns: None
+    :rtype: None
     """
     from datetime import datetime
 
@@ -333,20 +392,30 @@ def save_skymap(
 def display_ts_dist(
     ts_map: ndarrf64, outdir: Path, outname: str, dof: int = 1, fit_chi2: bool = False
 ) -> None:
-    """Plot the TS distribution for all in-FOV pixels and save to a PNG file.
+    """Plot the TS distribution for in-FOV pixels and save it to a PNG file.
 
-    Overlays the expected chi-squared PDF with ``dof`` degrees of freedom and,
-    optionally, a fitted chi-squared whose effective DOF are estimated from the data.
-    The figure is saved to ``outdir/tsmap_{outname}.png``.
+    The figure overlays the expected chi-squared PDF with ``dof`` degrees of
+    freedom. When ``fit_chi2`` is ``True``, a fitted chi-squared whose
+    effective DOF are estimated from the data is added as well. The figure is
+    saved to ``outdir/tsmap_{outname}.png``.
 
-    :param ts_map: TS skymap; ``hp.UNSEEN`` and non-finite pixels are excluded
+    :param ts_map: TS skymap. Pixels equal to ``hp.UNSEEN`` and non-finite
+        pixels are excluded.
+    :type ts_map: numpy.ndarray
     :param outdir: directory where the figure will be saved
+    :type outdir: pathlib.Path
     :param outname: filename stem used to construct the output path
-    :param dof: nominal degrees of freedom for the expected chi-squared overlay;
-        ideally equals the number of analysis bins, but low-statistics bins
-        contribute less than a full degree of freedom
-    :param fit_chi2: if ``True``, fit an effective DOF to the data and add the
-        fitted chi-squared curve to the plot
+    :type outname: str
+    :param dof: nominal degrees of freedom for the expected chi-squared
+        overlay. Ideally equals the number of analysis bins, but
+        low-statistics bins contribute less than a full degree of freedom.
+        Defaults to ``1``.
+    :type dof: int
+    :param fit_chi2: when ``True``, fit an effective DOF to the data and add
+        the fitted chi-squared curve to the plot. Defaults to ``False``.
+    :type fit_chi2: bool
+    :returns: None
+    :rtype: None
     """
     logger.info(f"Degrees of freedom {dof}")
 
@@ -417,22 +486,38 @@ def display_ts_map(
     vmin: float | None = None,
     vmax: float | None = None,
 ) -> None:
-    """Render the TS skymap in Mollweide projection and save to a PNG file.
+    """Render the TS skymap in Mollweide projection and save it to a PNG file.
 
-    ``hp.UNSEEN`` pixels are masked before plotting.  The figure is saved to
-    ``outdir/{outname}_2d.png``.
+    Pixels equal to ``hp.UNSEEN`` are masked before plotting. The figure is
+    saved to ``outdir/{outname}_2d.png``.
 
-    :param ts_map: full-sky TS map; out-of-FOV pixels must be set to ``hp.UNSEEN``
+    :param ts_map: full-sky TS map. Out-of-FOV pixels must be set to
+        ``hp.UNSEEN``.
+    :type ts_map: numpy.ndarray
     :param outname: filename stem used to construct the output path
+    :type outname: str
     :param outdir: directory where the figure will be saved
-    :param start_time: approximate start of the observation window [MJD], shown in title
-    :param stop_time: approximate end of the observation window [MJD], shown in title
-    :param rot: rotation applied to the map before projection; passed directly to
-        ``healpy.mollview`` (longitude, latitude, psi in degrees)
-    :param coord: coordinate system chain for the map, e.g. ``["C", "G"]`` transforms
-        from equatorial to galactic before plotting
-    :param vmin: lower bound of the colorbar; defaults to the data minimum
-    :param vmax: upper bound of the colorbar; defaults to the data maximum
+    :type outdir: pathlib.Path
+    :param start_time: approximate start of the observation window, in MJD.
+        Shown in the title.
+    :type start_time: float
+    :param stop_time: approximate end of the observation window, in MJD.
+        Shown in the title.
+    :type stop_time: float
+    :param rot: rotation applied to the map before projection, passed directly
+        to ``healpy.mollview`` as longitude, latitude, and psi in degrees.
+        Defaults to ``None``.
+    :type rot: float, list[float], or None
+    :param coord: coordinate system chain for the map. ``["C", "G"]``
+        transforms from equatorial to galactic before plotting. Defaults to
+        ``["C", "G"]``.
+    :type coord: str or list[str]
+    :param vmin: lower bound of the colorbar. Defaults to the data minimum.
+    :type vmin: float or None
+    :param vmax: upper bound of the colorbar. Defaults to the data maximum.
+    :type vmax: float or None
+    :returns: None
+    :rtype: None
     """
     ts_map_masked = hp.ma(ts_map)
     ts_map_masked.mask = ts_map == hp.UNSEEN
@@ -456,17 +541,23 @@ def display_ts_map(
 
 
 def display_sig_dist(sig_map: ndarrf64, outdir: Path, outname: str) -> None:
-    """Plot the significance distribution for all in-FOV pixels and save to a PNG file.
+    """Plot the significance distribution for in-FOV pixels and save it to a PNG.
 
-    Overlays the standard normal PDF ``N(0,1)`` as the expected background-only
-    distribution, and annotates the histogram with the fitted mean and standard deviation
-    from a Gaussian fit to the data.  The figure is saved to
-    ``outdir/sigmap_{outname}.png`` with a log-scaled y-axis.
+    The figure overlays the standard normal PDF, ``N(0, 1)``, as the expected
+    background-only distribution. The histogram legend is annotated with the
+    fitted mean and standard deviation from a Gaussian fit to the data. The
+    figure is saved to ``outdir/sigmap_{outname}.png`` with a log-scaled
+    y-axis.
 
-    :param sig_map: significance skymap in Gaussian sigmas; ``hp.UNSEEN`` and
-        non-finite pixels are excluded
+    :param sig_map: significance skymap in Gaussian sigmas. Pixels equal to
+        ``hp.UNSEEN`` and non-finite pixels are excluded.
+    :type sig_map: numpy.ndarray
     :param outdir: directory where the figure will be saved
+    :type outdir: pathlib.Path
     :param outname: filename stem used to construct the output path
+    :type outname: str
+    :returns: None
+    :rtype: None
     """
     finite_sig = sig_map[(sig_map != hp.UNSEEN) & np.isfinite(sig_map)]
     sig_min, sig_max = finite_sig.min(), finite_sig.max()
@@ -521,23 +612,38 @@ def display_sig_map(
     vmin: float = 0,
     vmax: float = 5.0,
 ) -> None:
-    """Render the significance skymap in Mollweide projection and save to a PNG file.
+    """Render the significance skymap in Mollweide projection and save it to a PNG.
 
-    ``hp.UNSEEN`` pixels are masked before plotting.  The figure is saved to
-    ``outdir/{outname}_2d.png``.
+    Pixels equal to ``hp.UNSEEN`` are masked before plotting. The figure is
+    saved to ``outdir/{outname}_2d.png``.
 
-    :param sig_map: full-sky significance map in Gaussian sigmas; out-of-FOV pixels
-        must be set to ``hp.UNSEEN``
+    :param sig_map: full-sky significance map in Gaussian sigmas. Out-of-FOV
+        pixels must be set to ``hp.UNSEEN``.
+    :type sig_map: numpy.ndarray
     :param outname: filename stem used to construct the output path
+    :type outname: str
     :param outdir: directory where the figure will be saved
-    :param start_time: approximate start of the observation window [MJD], shown in title
-    :param stop_time: approximate end of the observation window [MJD], shown in title
-    :param rot: rotation applied to the map before projection; passed directly to
-        ``healpy.mollview`` (longitude, latitude, psi in degrees)
-    :param coord: coordinate system chain for the map, e.g. ``["C", "G"]`` transforms
-        from equatorial to galactic before plotting
-    :param vmin: lower bound of the colorbar [sigma] (default: 0)
-    :param vmax: upper bound of the colorbar [sigma] (default: 5)
+    :type outdir: pathlib.Path
+    :param start_time: approximate start of the observation window, in MJD.
+        Shown in the title.
+    :type start_time: float
+    :param stop_time: approximate end of the observation window, in MJD.
+        Shown in the title.
+    :type stop_time: float
+    :param rot: rotation applied to the map before projection, passed directly
+        to ``healpy.mollview`` as longitude, latitude, and psi in degrees.
+        Defaults to ``None``.
+    :type rot: float, list[float], or None
+    :param coord: coordinate system chain for the map. ``["C", "G"]``
+        transforms from equatorial to galactic before plotting. Defaults to
+        ``["C", "G"]``.
+    :type coord: str or list[str]
+    :param vmin: lower bound of the colorbar, in sigma. Defaults to ``0``.
+    :type vmin: float
+    :param vmax: upper bound of the colorbar, in sigma. Defaults to ``5.0``.
+    :type vmax: float
+    :returns: None
+    :rtype: None
     """
     sig_map_masked = hp.ma(sig_map)
     sig_map_masked.mask = sig_map == hp.UNSEEN
@@ -568,26 +674,40 @@ def display_sig_source(
     source_name: str = "Crab",
     **catalog_args: list[str] | list[float],
 ) -> None:
-    """Render a 10°×10° Cartesian cutout of the significance map centred on a source.
+    """Render a 10 by 10 degree Cartesian cutout of the significance map around a source.
 
-    Reads the significance map and the ``STARTMJD`` metadata from ``sig_map_file``,
-    reprojects the region using ``healpy.cartview`` (NSIDE 1024, equatorial coordinates),
-    and renders the result with a custom gamma colour map.  The figure is saved to
+    The function reads the significance map and the ``STARTMJD`` metadata
+    from ``sig_map_file``, reprojects the region with ``healpy.cartview`` at
+    NSIDE 1024 in equatorial coordinates, and renders it with a custom gamma
+    color map. The figure is saved to
     ``outdir/{sig_map_file.stem}_{source_name}_cart.png``.
 
-    Optional catalog sources within the cutout are overlaid as markers with labels.
-    Their significance is logged at INFO level.
+    When catalog arguments are supplied, sources that fall inside the cutout
+    are overlaid as markers with labels. Their significance is logged at INFO
+    level.
 
-    :param sig_map_file: path to the FITS file containing the all-sky significance map
+    :param sig_map_file: path to the FITS file holding the all-sky
+        significance map
+    :type sig_map_file: pathlib.Path
     :param outdir: directory where the figure will be saved
-    :param ra: right ascension of the target source, J2000 [degrees]
-    :param dec: declination of the target source, J2000 [degrees]
-    :param source_name: display name of the target source (used in the figure title and
-        output filename)
-    :param catalog_args: optional keyword arguments for overlaying additional sources.
-        Expected keys: ``sources`` (list of source name strings), ``source_ras`` (list
-        of RA values in degrees), ``source_decs`` (list of Dec values in degrees).
-        Sources outside the cutout window are silently skipped.
+    :type outdir: pathlib.Path
+    :param ra: right ascension of the target source in J2000, in degrees.
+        Defaults to ``83.63``, the Crab.
+    :type ra: float
+    :param dec: declination of the target source in J2000, in degrees.
+        Defaults to ``22.02``, the Crab.
+    :type dec: float
+    :param source_name: display name of the target source. Used in the figure
+        title and the output filename. Defaults to ``"Crab"``.
+    :type source_name: str
+    :param catalog_args: optional keyword arguments for overlaying additional
+        sources. Expected keys are ``sources`` (list of source name strings),
+        ``source_ras`` (list of RA values in degrees), and ``source_decs``
+        (list of Dec values in degrees). Sources outside the cutout window
+        are skipped silently.
+    :type catalog_args: list[str] or list[float]
+    :returns: None
+    :rtype: None
     """
     from astropy.io import fits
 

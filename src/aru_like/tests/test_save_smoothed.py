@@ -1,4 +1,4 @@
-"""Unit tests for ``save_smoothed_map``.
+"""Unit tests for ``iomaps``.
 
 Covers:
 
@@ -32,7 +32,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-ssm = importlib.import_module("aru_like.smoothing.save_smoothed_map")
+ssm = importlib.import_module("aru_like.smoothing.iomaps")
 
 # --------------------------------------------------------------------------- #
 # Constants and fixtures
