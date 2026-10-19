@@ -2,6 +2,8 @@ from .save_smoothed_map import (
     read_smoothed_map,
     save_smoothed_map,
     save_smoothed_map_energy,
+    save_smoothed_map_lhaaso,
+    read_smoothed_lhaaso_map
 )
 from .top_hat_smoothing import smooth_map
 
@@ -10,4 +12,6 @@ __all__ = [
     "read_smoothed_map",
     "smooth_map",
     "save_smoothed_map_energy",
+    "save_smoothed_map_lhaaso",
+    "read_smoothed_lhaaso_map",
 ]

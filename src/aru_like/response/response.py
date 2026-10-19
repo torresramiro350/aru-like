@@ -8,6 +8,15 @@ import uproot as up
 
 from ..typing import PsfContainmentContainer, ndarrf64, ndarri64
 
+def angular_separation(theta1,phi1,theta2,phi2):
+    """
+    All inputs in radians. Returns separation in radians.
+    theta = polar angle (zenith angle), phi = azimuth.
+    """
+    dphi = phi1 - phi2
+    cos_psi = (np.cos(theta1) * np.cos(theta2)
+               + np.sin(theta1) * np.sin(theta2) * np.cos(dphi))
+    return np.arccos(np.clip(cos_psi, -1.0, 1.0))
 
 def get_all_dec_bins(nside: int, lower_edges: ndarrf64) -> ndarri64:
     """Map every HEALPix pixel to its corresponding declination bin index.
@@ -85,38 +94,96 @@ def get_psf_containment_radii(
         plus the ``lower_edges`` array needed by :func:`get_all_dec_bins`
     """
 
-    _is_numeric_name: bool = False
-    with up.open(response_file, handler=up.MemmapSource) as f:
-        if f.get("AnalysisBins/id", None) is not None:
-            analysis_bins: list[str] = (
-                f["AnalysisBins/id"].array(library="np").astype(str).tolist()
-            )
-            _is_numeric_name = True
-        else:
-            analysis_bins = (
-                f["AnalysisBins/name"].array(library="np").astype(str).tolist()
-            )
-
-        lower_edges: ndarrf64 = f["DecBins/lowerEdge"].array(library="np")
-        upper_edges: ndarrf64 = f["DecBins/upperEdge"].array(library="np")
-
-        # read the PSF for different declination bins
-        response_containment_data = collections.OrderedDict()
-        for bin_id in analysis_bins:
-            response_containment_data[bin_id] = np.zeros(lower_edges.size)
-            for dec_bin, _ in enumerate(lower_edges):
-                bin_name = str(bin_id).zfill(2) if _is_numeric_name else bin_id
-                dec_bin_name = str(dec_bin).zfill(2)
-
-                psf_hist: bh.Histogram = f[
-                    f"dec_{dec_bin_name}/nh_{bin_name}/PSF_dec{dec_bin}_nh{bin_id}"
-                ].to_boost()
-
-                response_containment_data[bin_id][dec_bin] = np.deg2rad(
-                    _compute_quantile_from_hist(
-                        psf_hist, containment_radii_level=containment_radii_level
-                    )
+    _is_lhaaso_format: bool = False
+    _is_numeric_name: bool  = False
+    with up.open(response_file,handler=up.MemmapSource) as f:
+        if f.get("wcdaevents") is not None:
+            _is_lhaaso_format = True
+            analysis_bins = list(range(7))
+            mctheta  = f["wcdaevents"]["mctheta"].array(library="np")
+            mcphi    = f["wcdaevents"]["mcphi"].array(library="np")
+            rectheta = f["wcdaevents"]["theta"].array(library="np")
+            recphi   = f["wcdaevents"]["phi"].array(library="np")
+            nhit     = f["wcdaevents"]["Nhit"].array(library="np")
+            bkgflag  = f["wcdaevents"]["bkgflag"].array(library="np")
+            eweit    = f["wcdaevents"]["eweit"].array(library="np")
+            wperiod  = f["wcdaevents"]["wperiod"].array(library="np")
+        else:    
+            if f.get("AnalysisBins/id", None) is not None:
+                analysis_bins: list[str] = (
+                    f["AnalysisBins/id"].array(library="np").astype(str).tolist()
                 )
+                _is_numeric_name = True
+            else:
+                analysis_bins = (
+                    f["AnalysisBins/name"].array(library="np").astype(str).tolist()
+                )
+
+        if _is_lhaaso_format:
+
+            # BECAUSE LHAASO only computes one PSF value for the whole sky, then,
+            # the lower and upper dec bins are just to keep the same format
+            # it will probably be useful in the future?
+            psi  = np.rad2deg(angular_separation(mctheta,mcphi,rectheta,recphi))
+            sign = np.where(bkgflag != 0, +1.0, -1.0)
+            w    = sign * eweit * wperiod
+
+            binedges: ndarri64 = np.array([30,60,100,200,300,500,800,2000])
+            bin_idx: ndarri64  = np.digitize(nhit, binedges, right=False) - 1
+            psi_bins: ndarrf64 = np.linspace(0.0,psi.max(),int(psi.max()/0.1)) 
+            decbins: ndarrf64  = np.arange(-20,80,5)
+
+            upper_edges: ndarrf64 = decbins[1:]
+            lower_edges: ndarrf64 = decbins[:-1]
+
+            response_containment_data = collections.OrderedDict()
+
+            for i in analysis_bins:
+                bin_id = f"hon_{i}"
+                mask   = bin_idx == i
+
+                del_angle = bh.Histogram(
+                    bh.axis.Variable(psi_bins),
+                    storage=bh.storage.Weight(),
+                )
+
+                if mask.any():
+                    if w is None:
+                        del_angle.fill(psi[mask],weight=w[mask])
+                    else:
+                        del_angle.fill(psi[mask],weight=w[mask])
+
+                else:
+                    del_angle.fill(psi,weight=w[mask])
+
+
+                psf = _compute_quantile_from_hist(del_angle)
+
+                response_containment_data[bin_id] = psf
+
+        else:
+
+            lower_edges: ndarrf64 = f["DecBins/lowerEdge"].array(library="np")
+            upper_edges: ndarrf64 = f["DecBins/upperEdge"].array(library="np")
+
+            # read the PSF for different declination bins
+            response_containment_data = collections.OrderedDict()
+            for bin_id in analysis_bins:
+                response_containment_data[bin_id] = np.zeros(lower_edges.size)
+                for dec_bin, _ in enumerate(lower_edges):
+                    bin_name = str(bin_id).zfill(2) if _is_numeric_name else bin_id
+                    dec_bin_name = str(dec_bin).zfill(2)
+
+                    psf_hist: bh.Histogram = f[
+                        f"dec_{dec_bin_name}/nh_{bin_name}/PSF_dec{dec_bin}_nh{bin_id}"
+                    ].to_boost()
+
+                    response_containment_data[bin_id][dec_bin] = np.deg2rad(
+                        _compute_quantile_from_hist(
+                            psf_hist, containment_radii_level=containment_radii_level
+                        )
+                    )
+                
         psf_containment_container = PsfContainmentContainer(
             lower_edges=lower_edges,
             upper_edges=upper_edges,

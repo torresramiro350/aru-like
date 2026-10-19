@@ -4,6 +4,7 @@ from typing import Callable
 
 import h5py
 import numpy as np
+import uproot as up
 from tqdm import tqdm
 
 from ..logging import get_logger
@@ -13,6 +14,8 @@ from ..maptrees import (
     load_maphd5_metadata,
     load_maptree_data,
     load_maptree_metadata,
+    load_lhaasomap_data,
+    load_lhaasomap_metadata,
 )
 from ..response import (
     get_all_dec_bins,
@@ -32,15 +35,23 @@ def _is_root(path: Path) -> bool:
 def _is_hdf5(path: Path) -> bool:
     return str(path).lower().endswith((".hd5", ".hdf5"))
 
+def _is_lhaaso(path: Path) -> bool:
+    try:
+        with up.open(path, handler=up.MemmapSource) as f:
+            return any(k.startswith("hon_") for k in f.keys())
+    except (FileNotFoundError, OSError, up.DeserializationError):
+        return False
 
-def _select_maptree_loaders(matpree_infile: Path) -> tuple[Callable, Callable]:
-    if _is_root(matpree_infile):
+def _select_maptree_loaders(maptree_infile: Path) -> tuple[Callable, Callable]:
+    if _is_root(maptree_infile):
+        if _is_lhaaso(maptree_infile):
+            return load_lhaasomap_metadata, load_lhaasomap_data
         return load_maptree_metadata, load_maptree_data
-    if _is_hdf5(matpree_infile):
+    if _is_hdf5(maptree_infile):
         return load_maphd5_metadata, load_maphd5_data
 
     raise ValueError(
-        f"Unsupported maptree format:  {matpree_infile!s} "
+        f"Unsupported maptree format:  {maptree_infile!s} "
         "expected one of: .root, .hd5, .hdf5"
     )
 
@@ -373,3 +384,143 @@ def read_smoothed_map_energy(
         outmap_data = iohd5["map"]["data"][:]
 
     return outmap_metadata, outmap_data
+
+
+def save_smoothed_map_lhaaso(
+    map_filepath: Path,
+    response_infile: Path,
+    declination_range_min: float,
+    declination_range_max: float,
+    outfile_path: Path,
+):
+    """Smooth a LHAASO gamma-ray skymap and write it to an HDF5 file.
+
+    This is specific to LHAASO format
+
+    The output HDF5 file has the following structure::
+
+        map/
+          attrs: nside, startmjd, stopmjd, energy_min, energy_max, ntransits
+          data  — smoothed observation counts
+
+    The file is read by :func:`read_smoothed_map_lhaaso`.
+
+    :param map_filepath: path to the input energy-binned map file
+    :param psf_radius: top-hat smoothing radius [degrees]
+    :param declination_range_min: lower bound of the declination ROI [degrees]
+    :param declination_range_max: upper bound of the declination ROI [degrees]
+    :param outfile_path: destination path for the output HDF5 file
+
+    Example usage:
+
+    .. code-block:: python
+
+        save_smoothed_map_lhaaso(
+            map_filepath=Path("lhhaso_map.hd5"),
+            psf_radius=0.5,  # 0.5° top-hat smoothing radius
+            declination_range_min=-20.0,
+            declination_range_max=80.0,
+            outfile_path=Path("smoothed_energy_map_1-10TeV.hd5"),
+        )
+    """
+    load_metadata, load_data = _select_maptree_loaders(map_filepath)
+
+    maptree_metadata = load_metadata(map_filepath)
+
+    with h5py.File(outfile_path, "w", libver="latest") as iohd5:
+        outmaptree = iohd5.create_group("maptree")
+        obs_group  = outmaptree.create_group("data")
+        exp_group  = outmaptree.create_group("exposure")
+
+        outmaptree.attrs["nside"] = maptree_metadata.nside
+        outmaptree.attrs["startmjd"] = maptree_metadata.startmjd
+        outmaptree.attrs["stopmjd"] = maptree_metadata.stopmjd
+        outmaptree.attrs["ntransits"] = maptree_metadata.ntransits
+
+        radii_per_dec = get_psf_containment_radii(response_infile)
+        for bin_id in tqdm(
+            maptree_metadata.analysis_bins,
+            total=len(maptree_metadata.analysis_bins),
+            desc="Smoothing data maps",
+        ):
+
+            bin_name = f"hon_{bin_id}"
+            data_map,exposure_map = load_data(map_filepath, bin_id)
+
+            # NOTE: compute psf map on the fly (avoids high memory usage)
+            psf_radius_map = radii_per_dec.dec_bin_containment_map[bin_name]
+
+            smoothed_data = smooth_map(
+                data_map,
+                roi_radius=psf_radius_map,
+                dec_min=np.deg2rad(declination_range_min),
+                dec_max=np.deg2rad(declination_range_max),
+            )
+
+            _write_smoothed_map_bin(
+                bin_name,
+                obs_group,
+                smoothed_data,
+                data_attrs={"Maptype": "Observation Counts (Smoothed)"},
+            )
+            del smoothed_data
+            _write_smoothed_map_bin(
+                bin_name,
+                exp_group,
+                exposure_map,
+                data_attrs={"Maptype": "Exposure"},
+            )
+
+
+def read_smoothed_lhaaso_map(
+    smoothed_map_filepath: Path,
+) -> tuple[MaptreeMetadataContainer, MaptreeContainer]:
+    """Load a smoothed fhit-binned maptree produced by :func:`save_smoothed_map`.
+
+    Reads the HDF5 file and returns the observation metadata and the per-bin smoothed
+    maps as nested ordered dicts.  Both the data (observation counts) and background
+    counts are loaded for every fhit bin present in the file.
+
+    :param smoothed_map_filepath: path to the HDF5 file written by
+        :func:`save_smoothed_map`
+    :return: a ``(metadata, map_data)`` tuple where
+
+        * ``metadata`` — ordered dict with keys ``nside``, ``startmjd``,
+          ``stopmjd``, ``ntransits``
+        * ``map_data`` — ordered dict keyed by bin id; each value is an ordered dict
+          with keys ``"data"`` (smoothed observation counts) and ``"bkg"``
+          (smoothed background counts)
+
+    Example usage:
+
+    .. code-block:: python
+
+        metadata, smoothed_map_data = read_smoothed_map(
+            Path.cwd() / "test_maptree_smoothed.hd5"
+        )
+        print(metadata["nside"])
+        print(
+            smoothed_map_data["0"]["data"]
+        )  # observation counts for bin "0"
+        print(
+            smoothed_map_data["0"]["bkg"]
+        )  # background counts for bin "0"
+    """
+    outmaptree_map_data: MaptreeContainer = collections.OrderedDict()
+    with h5py.File(smoothed_map_filepath, "r") as iohd5:
+        outmaptree_metadata = MaptreeMetadataContainer(
+            nside=iohd5["maptree"].attrs["nside"],
+            ntransits=iohd5["maptree"].attrs["ntransits"],
+            startmjd=iohd5["maptree"].attrs["startmjd"],
+            stopmjd=iohd5["maptree"].attrs["stopmjd"],
+            analysis_bins=list(iohd5["maptree"]["data"].keys()),
+        )
+
+        for bin_id in iohd5["maptree"]["data"].keys():
+            outmaptree_map_data[bin_id] = collections.OrderedDict(
+                {
+                    "data": iohd5["maptree"]["data"][bin_id][:],
+                    "exp": iohd5["maptree"]["exposure"][bin_id][:],
+                }
+            )
+    return outmaptree_metadata, outmaptree_map_data
