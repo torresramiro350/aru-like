@@ -74,13 +74,26 @@ def _write_smoothed_map_bin(
         (e.g. ``{"Maptype": "Observation Counts (Smoothed)"}``)
     """
 
+    shape = map_data.shape
+    ndim = map_data.ndim
+
+    if ndim == 1:
+        chunks = (max(1, shape[0] // 12),)
+
+    elif ndim == 2:
+        chunks = (max(1, shape[0] // 12), shape[1])
+
+    else:
+        chunks = tuple(max(1, shape[0] // 12) if i == 0 else s for i, s in enumerate(shape))
+
+
     dset_data = data_group.create_dataset(
         bin_id,
         data=map_data,
         shape=map_data.shape,
         compression="gzip",
         compression_opts=4,
-        chunks=(map_data.shape[0] // 12,),
+        chunks=chunks,
         shuffle=True,
     )
     for key, val in data_attrs.items():
@@ -423,6 +436,8 @@ def save_smoothed_map_lhaaso(
             outfile_path=Path("smoothed_energy_map_1-10TeV.hd5"),
         )
     """
+    from scipy.ndimage import convolve
+
     load_metadata, load_data = _select_maptree_loaders(map_filepath)
 
     maptree_metadata = load_metadata(map_filepath)
@@ -430,7 +445,7 @@ def save_smoothed_map_lhaaso(
     with h5py.File(outfile_path, "w", libver="latest") as iohd5:
         outmaptree = iohd5.create_group("maptree")
         obs_group  = outmaptree.create_group("data")
-        exp_group  = outmaptree.create_group("exposure")
+        bkg_group  = outmaptree.create_group("bkg")
 
         outmaptree.attrs["nside"] = maptree_metadata.nside
         outmaptree.attrs["startmjd"] = maptree_metadata.startmjd
@@ -445,17 +460,24 @@ def save_smoothed_map_lhaaso(
         ):
 
             bin_name = f"hon_{bin_id}"
-            data_map,exposure_map = load_data(map_filepath, bin_id)
+            data_map,bkg_map = load_data(map_filepath, bin_id)
 
             # NOTE: compute psf map on the fly (avoids high memory usage)
             psf_radius_map = radii_per_dec.dec_bin_containment_map[bin_name]
+            psf_radius     = psf_radius_map.flatten()[0]
+            radius         = int(psf_radius/0.1)
 
-            smoothed_data = smooth_map(
-                data_map,
-                roi_radius=psf_radius_map,
-                dec_min=np.deg2rad(declination_range_min),
-                dec_max=np.deg2rad(declination_range_max),
-            )
+            yy, xx = np.mgrid[-radius : radius + 1, -radius : radius + 1]
+            disk   = (xx**2 + yy**2 <= radius**2).astype(np.float32)
+            padded = np.concatenate([data_map[-radius:], data_map, data_map[:radius]], axis=0)
+            smoothed_data = convolve(padded, disk, mode="constant", cval=0.0)[radius:-radius]
+
+            # smoothed_data = smooth_map(
+            #     data_map,
+            #     roi_radius=psf_radius_map,
+            #     dec_min=np.deg2rad(declination_range_min),
+            #     dec_max=np.deg2rad(declination_range_max),
+            # )
 
             _write_smoothed_map_bin(
                 bin_name,
@@ -464,12 +486,30 @@ def save_smoothed_map_lhaaso(
                 data_attrs={"Maptype": "Observation Counts (Smoothed)"},
             )
             del smoothed_data
+            # _write_smoothed_map_bin(
+            #     bin_name,
+            #     exp_group,
+            #     exposure_map,
+            #     data_attrs={"Maptype": "Exposure"},
+            # )
+
+            padded = np.concatenate([bkg_map[-radius:], bkg_map, bkg_map[:radius]], axis=0)
+            smoothed_bkg = convolve(padded, disk, mode="constant", cval=0.0)[radius:-radius]
+
+            # smoothed_bkg = smooth_map(
+            #     bkg_map,
+            #     roi_radius=np.deg2rad(5.0),
+            #     dec_min=np.deg2rad(declination_range_min),
+            #     dec_max=np.deg2rad(declination_range_max),
+            # )
+            
             _write_smoothed_map_bin(
                 bin_name,
-                exp_group,
-                exposure_map,
-                data_attrs={"Maptype": "Exposure"},
+                bkg_group,
+                smoothed_bkg,
+                data_attrs={"Maptype": "Background Counts (Smoothed)"},
             )
+            del smoothed_bkg
 
 
 def read_smoothed_lhaaso_map(
@@ -520,7 +560,7 @@ def read_smoothed_lhaaso_map(
             outmaptree_map_data[bin_id] = collections.OrderedDict(
                 {
                     "data": iohd5["maptree"]["data"][bin_id][:],
-                    "exp": iohd5["maptree"]["exposure"][bin_id][:],
+                    "bkg": iohd5["maptree"]["bkg"][bin_id][:],
                 }
             )
     return outmaptree_metadata, outmaptree_map_data

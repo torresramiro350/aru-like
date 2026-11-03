@@ -23,6 +23,13 @@ from .ts_and_sig_maps import (
     get_ts_map,
     get_ts_map_fava,
     save_skymap,
+    get_loglike_lhaaso,
+    get_ts_lhaaso,
+    get_significance_lhaaso,
+    save_th2d,
+    display_sig_h2d,
+    display_ts_h2d,
+    display_sig_source_h2d,
 )
 
 __all__ = [
@@ -46,4 +53,11 @@ __all__ = [
     "plot_max_significance_distribution",
     "plot_null_sig_distribution",
     "save_skymap",
+    "get_loglike_lhaaso",
+    "get_ts_lhaaso",
+    "get_significance_lhaaso",
+    "save_th2d",
+    "display_sig_h2d",
+    "display_ts_h2d",
+    "display_sig_source_h2d",
 ]

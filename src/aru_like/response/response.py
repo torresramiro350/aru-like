@@ -149,12 +149,15 @@ def get_psf_containment_radii(
 
                 if mask.any():
                     if w is None:
-                        del_angle.fill(psi[mask],weight=w[mask])
+                        del_angle.fill(psi[mask])
                     else:
                         del_angle.fill(psi[mask],weight=w[mask])
 
                 else:
-                    del_angle.fill(psi,weight=w[mask])
+                    if w is None:
+                        del_angle.fill(psi)
+                    else:
+                        del_angle.fill(psi,weight=w)
 
 
                 psf = _compute_quantile_from_hist(del_angle)

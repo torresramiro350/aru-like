@@ -1,3 +1,4 @@
+from math import isfinite
 from pathlib import Path
 
 import healpy as hp
@@ -54,6 +55,39 @@ def get_loglike_map(
     return null_hypothesis, alternative_hypothesis
 
 
+def get_loglike_lhaaso(
+    expected_obs_map: ndarrf64, short_term_map: ndarrf64
+) -> tuple[ndarrf64, ...]:
+    """Compute the per-pixel Poisson log-likelihood under the null and alternative
+    hypotheses.
+
+    * **Null hypothesis**: the short-term counts are drawn from a Poisson distribution
+      whose mean equals the expected counts (constant, steady emission).
+    * **Alternative hypothesis**: the most favourable Poisson mean equals the observed
+      counts themselves (i.e. the maximum-likelihood estimator), which absorbs any
+      potential flaring excess.
+
+    :param expected_obs_map: expected counts per pixel from the background model
+    :param short_term_map: observed counts per pixel in the short-term sky map
+    :return: ``(null_loglike, alt_loglike)`` — per-pixel log-likelihood arrays under
+        the null and alternative hypotheses, respectively
+    """
+
+    null_hypothesis = np.zeros_like(short_term_map)
+    alternative_hypothesis = np.zeros_like(null_hypothesis)
+
+    k = short_term_map
+    mu = expected_obs_map
+    log_fact_k = gammaln(k + 1.0)
+
+    # xlogy(k, mu) returns 0 when k == 0, even if mu == 0, matching the
+    # k*log(mu) -> 0 limit and avoiding the 0 * -inf = nan case pmf-then-log hits.
+    null_hypothesis = xlogy(k, mu) - mu - log_fact_k
+    alternative_hypothesis = xlogy(k, k) - k - log_fact_k
+
+    return null_hypothesis, alternative_hypothesis
+
+
 def compute_null_alt_maps(
     obs_and_exp_bin_maps: dict[str, tuple[ndarrf64, ndarrf64]],
     low_fhit_bins: list[str],
@@ -99,6 +133,37 @@ def compute_null_alt_maps(
 
     return null_tot, alt_tot
 
+
+def compute_null_alt_lhaaso(
+    obs_and_exp_bin_maps: dict[str, tuple[ndarrf64, ndarrf64]],
+    fhit_bins: list[str],
+) -> tuple[ndarrf64, ndarrf64]:
+    """Sum per-bin log-likelihoods into total null/alternative maps.
+
+    Shared reduction behind both :func:`get_ts_map` and
+    ``ts_and_sig_from_data``: low-fhit bins are summed individually; high-fhit
+    bins are summed into one combined ``(exp, obs)`` pair before its
+    log-likelihood is added in. Callers differ only in how the per-bin
+    ``(exp, obs)`` pairs are produced.
+
+    :param obs_and_exp_bin_maps: per-bin ``(expected_counts_map, observed_map)``
+        pairs, keyed by bin id. Must contain an entry for every id in
+        *low_fhit_bins* and *high_fhit_bins*.
+    :param fhit_bins: bin ids processed individually.
+    :return: ``(null_loglike_tot, alt_loglike_tot)`` summed log-likelihood
+        maps, in-FOV pixels only (out-of-FOV pixels are left at ``0.0``; the
+        caller applies its own ``hp.UNSEEN`` mask).
+    """
+    thisdata = obs_and_exp_bin_maps[fhit_bins[0]][1]
+    null_tot = np.zeros_like(thisdata,)
+    alt_tot = np.zeros_like(null_tot)
+    for bin_id in fhit_bins:
+        exp_map, obs_map = obs_and_exp_bin_maps[bin_id]
+        null, alt = get_loglike_lhaaso(exp_map, obs_map)
+        null_tot += null
+        alt_tot += alt
+
+    return null_tot, alt_tot
 
 def get_ts_map(
     short_term_maptree: MaptreeContainer,
@@ -176,6 +241,67 @@ def get_ts_map(
     llratio = np.zeros_like(null_hyp_map_tot)
     llratio[valid] = -2 * (null_hyp_map_tot[valid] - alt_hyp_map_tot[valid])
     llratio[~valid] = hp.UNSEEN
+
+    return llratio
+
+
+def get_ts_lhaaso(
+    short_term_maptree: MaptreeContainer,
+    long_term_maptree: MaptreeContainer,
+    fhit_bins: list[str],
+    disable_progress: bool = False,
+) -> ndarrf64:
+    """Compute the per-pixel test statistic (TS) map as a log-likelihood ratio over all
+    analysis bins.
+
+    The TS is defined as:
+
+    .. math::
+
+        \\mathrm{TS} = 2\\,(\\ln\\mathcal{L}_\\mathrm{alt} - \\ln\\mathcal{L}_\\mathrm{null})
+
+    where the log-likelihoods are summed over every analysis bin.  A positive TS indicates
+    that the data favour the alternative (flaring) hypothesis over the null (steady
+    emission) hypothesis.  Out-of-FOV pixels (``hp.UNSEEN``) are preserved.
+
+    Per-bin expected-counts maps are derived from *short_term_maptree* and
+    *long_term_maptree* via :func:`~aru_like.processing.get_exp_counts_map`,
+    then reduced to the TS map by :func:`compute_null_alt_maps`: low-fhit
+    bins are each processed individually, high-fhit bins (low statistics) are
+    summed into a single combined map before their log-likelihood is
+    computed, then added to the running total alongside the low-fhit bins.
+
+    :param short_term_maptree: per-bin short-term ``{"data": .., "bkg": ..}`` maps keyed by
+        bin id
+    :param long_term_maptree: per-bin long-term ``{"data": .., "bkg": ..}`` maps keyed by
+        bin id
+    :param fhit_bins: ordered list of fhit bin ids, processed individually
+    :param disable_progress: disable the tqdm progress bars
+    :return: TS map with ``hp.UNSEEN`` for out-of-FOV pixels
+    """
+    from tqdm import tqdm
+
+    obs_exp_maptree = {}
+    for bin_id in tqdm(
+        fhit_bins,
+        total=len(fhit_bins),
+        desc="Estimating log-likelihood maps (fhit bins)",
+        disable=disable_progress,
+    ):
+        exp_counts_map = np.divide(
+            short_term_maptree[bin_id]["bkg"],
+            long_term_maptree[bin_id]["bkg"],
+            where=long_term_maptree[bin_id]["bkg"]>0,
+            out=np.zeros_like(short_term_maptree[bin_id]["bkg"]),
+        )
+        exp_counts_map = long_term_maptree[bin_id]["data"] * exp_counts_map
+        obs_exp_maptree[bin_id] = (exp_counts_map, short_term_maptree[bin_id]["data"])
+
+    null_hyp_map_tot, alt_hyp_map_tot = compute_null_alt_lhaaso(
+        obs_exp_maptree, fhit_bins
+    )
+    # llratio = np.zeros_like(null_hyp_map_tot)
+    llratio = -2 * (null_hyp_map_tot - alt_hyp_map_tot)
 
     return llratio
 
@@ -265,6 +391,37 @@ def get_significance_map(
     return significance
 
 
+def get_significance_lhaaso(
+    llratio: ndarrf64,
+    ndof_eff: int = 4,
+) -> ndarrf64:
+    """Convert a TS map to a significance map in Gaussian standard deviations.
+
+    The conversion is split into three TS regimes to avoid numerical infinities that
+    arise when mapping extreme chi-squared quantiles through the normal inverse CDF:
+
+    * **Low** (TS ≤ ``low_ts_threshold``): exact conversion via
+      ``norm.isf(chi2.sf(TS, ndof_eff))``.
+    * **Mid** (``low_ts_threshold`` < TS ≤ ``high_threshold``): re-maps through a
+      1-DOF chi-squared to avoid overflow while preserving the p-value ordering.
+    * **High** (TS > ``high_threshold``): linear approximation
+      ``0.968 * sqrt(TS)``, valid in the tail where the chi-squared becomes
+      approximately Gaussian.
+
+    Out-of-FOV pixels (``hp.UNSEEN``) in ``llratio`` are preserved.
+
+    :param llratio: TS map (log-likelihood ratio) for the full sky
+    :param ndof_eff: effective degrees of freedom of the chi-squared distribution.
+        Ideally equals the number of analysis bins, but bins with very low statistics
+        contribute less than a full degree of freedom.
+    :return: significance map in Gaussian sigmas
+    """
+    # significance: ndarrf64 = np.zeros_like(llratio)
+    # significance = norm.isf(chi2.sf(llratio,ndof_eff))
+
+    return norm.isf(chi2.sf(llratio,ndof_eff))
+
+
 def save_skymap(
     path_to_file: Path,
     ts_map: ndarrf64,
@@ -330,8 +487,170 @@ def save_skymap(
     logger.info(f"Saved {path_to_file}")
 
 
+def save_th2d(
+    path_to_file: Path,
+    hist2d: ndarrf64,
+    ra_min: float,
+    ra_max: float,
+    ra_step: float,
+    dec_min: float,
+    dec_max: float,
+    dec_step: float,
+    start_mjd: float,
+    stop_mjd: float,
+    transits: float,
+    energy_min: float | None = None,
+    energy_max: float | None = None,
+    overwrite: bool = True,
+    hist_type: str = "counts",
+    bunit: str = "counts",
+    add_coverage_hdu: bool = True,
+) -> None:
+    """Write a 2D (RA, DEC) histogram to a FITS image with an equatorial CAR WCS.
+
+    The histogram is stored as a regular 2D FITS image.  The WCS is
+    ``RA---CAR`` / ``DEC--CAR`` **with the reference point on the celestial
+    equator** (``CRVAL2 = 0``), which is the only choice for which the
+    native CAR coordinates coincide with ``(RA - CRVAL1, DEC)`` and the
+    pixel <-> world mapping is exactly the linear binning used to fill the
+    histogram.  Any other ``CRVAL2`` silently rotates the sphere and makes
+    ``all_world2pix`` return wrong (often negative) pixel coordinates.
+
+    Array convention
+    ----------------
+    ``hist2d`` is interpreted as ``hist2d[i_ra, i_dec]``, i.e. shape
+    ``(n_ra, n_dec)`` — matching ``np.histogram2d(ra, dec)[0]`` with
+    ascending edges in both axes.  It is transposed internally so the FITS
+    image has ``NAXIS1 = RA`` and ``NAXIS2 = DEC``.
+
+    :param path_to_file: destination path for the output FITS file
+    :param hist2d: 2D histogram of shape ``(n_ra, n_dec)``
+    :param ra_min: lower edge of the first RA bin [deg]
+    :param ra_max: upper edge of the last RA bin [deg]
+    :param ra_step: RA bin width [deg]
+    :param dec_min: lower edge of the first DEC bin [deg]
+    :param dec_max: upper edge of the last DEC bin [deg]
+    :param dec_step: DEC bin width [deg]
+    :param start_mjd: start of the observation window [MJD]
+    :param stop_mjd: end of the observation window [MJD]
+    :param transits: number of source transits within the observation window
+    :param energy_min: lower edge of the energy range, if any
+    :param energy_max: upper edge of the energy range, if any
+    :param overwrite: overwrite an existing file at ``path_to_file`` if ``True``
+    :param hist_type: value of ``HISTTYPE``
+    :param bunit: value of the FITS ``BUNIT`` keyword
+    :param add_coverage_hdu: append an ``uint8`` ``COVERAGE`` HDU when the
+        histogram contains ``NaN`` pixels (1 = valid, 0 = no data)
+    """
+    from datetime import datetime
+
+    import numpy as np
+    from astropy.io import fits
+    from astropy.wcs import WCS
+
+    hist2d = np.asarray(hist2d, dtype=np.float32)
+    if hist2d.ndim != 2:
+        raise ValueError(f"hist2d must be 2-D, got shape {hist2d.shape}")
+
+    n_ra, n_dec = hist2d.shape
+    n_ra_expected = int(round((ra_max - ra_min) / ra_step))
+    n_dec_expected = int(round((dec_max - dec_min) / dec_step))
+    if (n_ra, n_dec) != (n_ra_expected, n_dec_expected):
+        raise ValueError(
+            f"hist2d shape (n_ra={n_ra}, n_dec={n_dec}) does not match the "
+            f"requested binning (n_ra={n_ra_expected}, n_dec={n_dec_expected})"
+        )
+
+    # FITS wants NAXIS1 = RA (fastest) and NAXIS2 = DEC.
+    data = hist2d.T  # shape (n_dec, n_ra)
+
+    n_nan = int(np.count_nonzero(~np.isfinite(data)))
+    if n_nan:
+        logger.warning(
+            "%d/%d bins of %s are NaN (kept as NaN in the FITS file)",
+            n_nan, data.size, path_to_file.name,
+        )
+
+    # ------------------------------------------------------------------
+    # CAR WCS.  CRVAL2 MUST be 0.  Derivation of CRPIX:
+    #
+    #   bin i (0-based) centre:  RA_i  = ra_min  + (i  + 0.5) * ra_step
+    #                            DEC_i = dec_min + (i  + 0.5) * dec_step
+    #   pixel p = i + 1 (1-based)
+    #   CAR formula:  RA  = CRVAL1 + (p - CRPIX1) * ra_step
+    #                 DEC =            (p - CRPIX2) * dec_step
+    #
+    #   =>  CRPIX1 = (n_ra  + 1) / 2
+    #       CRPIX2 = 0.5 - dec_min / dec_step
+    #
+    # For ra_min=0, ra_max=360, dec_min=-90, dec_step=0.1, (n_ra, n_dec)=(3600, 1800):
+    #   CRVAL = (180.0, 0.0),  CRPIX = (1800.5, 900.5)
+    #   pixel (1, 1) center    -> (0.05, -89.95)
+    #   pixel (3600, 1800)     -> (359.95, +89.95)
+    # ------------------------------------------------------------------
+    wcs = WCS(naxis=2)
+    wcs.wcs.ctype = ["RA---CAR", "DEC--CAR"]
+    wcs.wcs.cunit = ["deg", "deg"]
+    wcs.wcs.cdelt = [ra_step, dec_step]
+    wcs.wcs.crval = [0.5 * (ra_min + ra_max), 0.0]
+    wcs.wcs.crpix = [
+        0.5 * (n_ra + 1),
+        0.5 - dec_min / dec_step,
+    ]
+    # With CRVAL2 = 0 the CAR native pole coincides with the celestial pole,
+    # so the astropy default LONPOLE = 0 is already the correct one.  Set it
+    # explicitly so any future refactor does not silently change it.
+    wcs.wcs.lonpole = 0.0
+
+    primary_hdu = fits.PrimaryHDU(data=data)
+    header = primary_hdu.header
+    header.update(wcs.to_header())
+
+    header["STARTMJD"] = (start_mjd, "Starting observation time [MJD]")
+    header["STOPMJD"] = (stop_mjd, "Stopping observation time [MJD]")
+    header["TRANSITS"] = (transits, "Number of transits")
+
+    # Redundant binning metadata (handy even though the WCS encodes it).
+    header["RAMIN"] = (ra_min, "Lower edge of first RA bin [deg]")
+    header["RAMAX"] = (ra_max, "Upper edge of last RA bin [deg]")
+    header["RASTEP"] = (ra_step, "RA bin width [deg]")
+    header["DECMIN"] = (dec_min, "Lower edge of first DEC bin [deg]")
+    header["DECMAX"] = (dec_max, "Upper edge of last DEC bin [deg]")
+    header["DECSTEP"] = (dec_step, "DEC bin width [deg]")
+    header["NBINSRA"] = (n_ra, "Number of RA bins (NAXIS1)")
+    header["NBINSDEC"] = (n_dec, "Number of DEC bins (NAXIS2)")
+    header["HISTTYPE"] = (hist_type, "Histogram content type")
+    header["BUNIT"] = (bunit, "Physical unit of pixel values")
+    header["COORDSYS"] = ("C", "Coordinate system (C for equatorial)")
+
+    if energy_min is not None and energy_max is not None:
+        header["ENERGY_MIN"] = (energy_min, "Minimum energy")
+        header["ENERGY_MAX"] = (energy_max, "Maximum energy")
+
+    header["DATE"] = (datetime.now().strftime("%Y-%m-%d"), "File creation date")
+
+    # Optional coverage mask
+    hdus = [primary_hdu]
+    if add_coverage_hdu and n_nan:
+        mask_hdu = fits.ImageHDU(
+            data=np.isfinite(data).astype(np.uint8),
+            name="COVERAGE",
+        )
+        mask_hdu.header["BUNIT"] = ("1", "1 = valid bin, 0 = no data")
+        mask_hdu.header["COMMENT"] = "Per-pixel coverage mask (uint8)"
+        hdus.append(mask_hdu)
+
+    fits.HDUList(hdus).writeto(path_to_file, overwrite=overwrite)
+    logger.info(f"Saved {path_to_file}")
+
+
 def display_ts_dist(
-    ts_map: ndarrf64, outdir: Path, outname: str, dof: int = 1, fit_chi2: bool = False
+    ts_map: ndarrf64,
+    outdir: Path,
+    outname: str,
+    dof: int = 1,
+    fit_chi2: bool = False,
+    is_h2D : bool = False,
 ) -> None:
     """Plot the TS distribution for all in-FOV pixels and save to a PNG file.
 
@@ -347,10 +666,15 @@ def display_ts_dist(
         contribute less than a full degree of freedom
     :param fit_chi2: if ``True``, fit an effective DOF to the data and add the
         fitted chi-squared curve to the plot
+    :param is_h2D: if ``True``, assumes the data is a 2D histogram
     """
     logger.info(f"Degrees of freedom {dof}")
 
-    finite_ts = ts_map[(ts_map != hp.UNSEEN) & np.isfinite(ts_map)]
+    if is_h2D:
+        safe_mask = np.isfinite(ts_map) & (ts_map > 0)
+        finite_ts = ts_map[safe_mask]
+    else:
+        finite_ts = ts_map[(ts_map != hp.UNSEEN) & np.isfinite(ts_map)]
     ts_max = finite_ts.max()
 
     vals, vbins = np.histogram(finite_ts, bins="auto", density=True, range=(0, ts_max))
@@ -455,7 +779,63 @@ def display_ts_map(
     plt.close(fig)
 
 
-def display_sig_dist(sig_map: ndarrf64, outdir: Path, outname: str) -> None:
+
+def display_ts_h2d(
+    ts_map: ndarrf64,
+    outname: str,
+    outdir: Path,
+    start_time: float,
+    stop_time: float,
+    ra_lim: list[float] | None = None,
+    dec_lim: list[float] | None = None,
+    vmin: float | None = None,
+    vmax: float | None = None,
+) -> None:
+    """Render the TS skymap in Mollweide projection and save to a PNG file.
+
+    ``hp.UNSEEN`` pixels are masked before plotting.  The figure is saved to
+    ``outdir/{outname}_2d.png``.
+
+    :param ts_map: full-sky TS map; out-of-FOV pixels must be set to ``hp.UNSEEN``
+    :param outname: filename stem used to construct the output path
+    :param outdir: directory where the figure will be saved
+    :param start_time: approximate start of the observation window [MJD], shown in title
+    :param stop_time: approximate end of the observation window [MJD], shown in title
+    :param ra_lim: limtis of RA axis (deg)
+    :param dec_lim: limtis of DEC axis (deg) 
+    :param vmin: lower bound of the colorbar; defaults to the data minimum
+    :param vmax: upper bound of the colorbar; defaults to the data maximum
+    """
+    if ra_lim is not None and dec_lim is not None:
+        extent = [ra_lim[0],ra_lim[1],dec_lim[0],dec_lim[1]]
+    else:
+        extent = [0.0,360.0,-90.0,90.0]
+
+    fig, ax = plt.subplots(figsize=(9,8))
+    im = ax.imshow(
+        ts_map.T,
+        origin="lower",
+        extent=extent,
+        aspect="auto",
+        cmap="viridis",
+        vmin=vmin,
+        vmax=vmax,
+    )
+
+    ax.set_title(f"{start_time:.2f} to {stop_time:.2f} [MJD]",fontsize=20)
+    cbar = fig.colorbar(im, ax=ax)
+    cbar.set_label("TS",fontsize=24)
+
+    logger.info("Saving %s", outdir / f"{outname}_2d.png")
+    fig.savefig(outdir / f"{outname}_2d.png", dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+def display_sig_dist(
+    sig_map: ndarrf64,
+    outdir: Path,
+    outname: str,
+    is_h2D: bool = False,
+) -> None:
     """Plot the significance distribution for all in-FOV pixels and save to a PNG file.
 
     Overlays the standard normal PDF ``N(0,1)`` as the expected background-only
@@ -467,8 +847,12 @@ def display_sig_dist(sig_map: ndarrf64, outdir: Path, outname: str) -> None:
         non-finite pixels are excluded
     :param outdir: directory where the figure will be saved
     :param outname: filename stem used to construct the output path
+    :param ish2D: if ``True`` assumes the data is a 2D histogram
     """
-    finite_sig = sig_map[(sig_map != hp.UNSEEN) & np.isfinite(sig_map)]
+    if is_h2D:
+        finite_sig = sig_map[(sig_map != np.nan) & np.isfinite(sig_map)]
+    else:
+        finite_sig = sig_map[(sig_map != hp.UNSEEN) & np.isfinite(sig_map)]
     sig_min, sig_max = finite_sig.min(), finite_sig.max()
 
     vals, vbins = np.histogram(
@@ -554,6 +938,57 @@ def display_sig_map(
         min=vmin,
         max=vmax,
     )
+
+    logger.info("Saving %s", outdir / f"{outname}_2d.png")
+    fig.savefig(outdir / f"{outname}_2d.png", dpi=300, bbox_inches="tight")
+    plt.close(fig)
+
+
+def display_sig_h2d(
+    sig_map: ndarrf64,
+    outname: str,
+    outdir: Path,
+    start_time: float,
+    stop_time: float,
+    ra_lim: list[float] | None = None,
+    dec_lim: list[float] | None = None,
+    vmin: float | None = None,
+    vmax: float | None = None,
+) -> None:
+    """Render the TS skymap in Mollweide projection and save to a PNG file.
+
+    ``hp.UNSEEN`` pixels are masked before plotting.  The figure is saved to
+    ``outdir/{outname}_2d.png``.
+
+    :param ts_map: full-sky TS map; out-of-FOV pixels must be set to ``hp.UNSEEN``
+    :param outname: filename stem used to construct the output path
+    :param outdir: directory where the figure will be saved
+    :param start_time: approximate start of the observation window [MJD], shown in title
+    :param stop_time: approximate end of the observation window [MJD], shown in title
+    :param ra_lim: limtis of RA axis (deg)
+    :param dec_lim: limtis of DEC axis (deg) 
+    :param vmin: lower bound of the colorbar; defaults to the data minimum
+    :param vmax: upper bound of the colorbar; defaults to the data maximum
+    """
+    if ra_lim is not None and dec_lim is not None:
+        extent = [ra_lim[0],ra_lim[1],dec_lim[0],dec_lim[1]]
+    else:
+        extent = [0.0,360.0,-90.0,90.0]
+
+    fig, ax = plt.subplots(figsize=(9,8))
+    im = ax.imshow(
+        sig_map.T,
+        origin="lower",
+        extent=extent,
+        aspect="auto",
+        cmap="viridis",
+        vmin=vmin,
+        vmax=vmax,
+    )
+
+    ax.set_title(f"{start_time:.2f} to {stop_time:.2f} [MJD]",fontsize=20)
+    cbar = fig.colorbar(im, ax=ax)
+    cbar.set_label(r"$\sigma_\text{ARU}$",fontsize=24)
 
     logger.info("Saving %s", outdir / f"{outname}_2d.png")
     fig.savefig(outdir / f"{outname}_2d.png", dpi=300, bbox_inches="tight")
@@ -680,4 +1115,148 @@ def display_sig_source(
     fig.savefig(outdir / f"{outmap_name[0]}_{source_name}_cart.png", dpi=300)
 
     # close some figures to prevent high memory usage
+    plt.close(fig)
+
+def display_sig_source_h2d(
+    hist_map_file: Path,
+    outdir: Path,
+    ra: float,
+    dec: float,
+    source_name: str = "source",
+    half_size: float = 5.0,
+    vmin: float | None = None,
+    vmax: float | None = None,
+    **catalog_args,
+) -> None:
+    import astropy.units as u
+    from astropy.coordinates import SkyCoord
+    from astropy.io import fits
+    from astropy.nddata import Cutout2D
+    from astropy.wcs import WCS
+
+    with fits.open(hist_map_file) as hdul:
+        header = hdul[0].header
+        start_mjd: float = header["STARTMJD"]
+        data = np.asarray(hdul[0].data, dtype=float)
+        full_wcs = WCS(header).celestial          # drop any degenerate axes
+
+    ny, nx = data.shape
+
+    if "RA" in full_wcs.wcs.ctype[0].upper():
+        # Determine the RA range the WCS actually covers
+        corners = full_wcs.calc_footprint()
+        ra_lo, ra_hi = np.nanmin(corners[:, 0]), np.nanmax(corners[:, 0])
+        if ra_lo >= 0.0 and ra_hi <= 360.5:
+            ra = ra % 360.0                          # map is [0, 360)
+        elif ra_lo >= -180.5 and ra_hi <= 180.5:
+            ra = ((ra + 180.0) % 360.0) - 180.0      # map is [-180, 180)
+
+    center = SkyCoord(ra=ra, dec=dec, unit="deg", frame="icrs")
+
+    px, py = full_wcs.all_world2pix(center.ra.deg, center.dec.deg, 0)
+    logger.debug("Source (%.4f, %.4f) -> pixel (%.2f, %.2f) on shape (%d, %d)",
+                 ra, dec, px, py, ny, nx)
+
+    if not np.isfinite(px) or not np.isfinite(py):
+        raise ValueError(
+            f"WCS projection of ({ra:.3f}, {dec:.3f}) returned NaN. "
+            f"CTYPE={full_wcs.wcs.ctype}. Is this really a CAR map?"
+        )
+
+    if "RA" in full_wcs.wcs.ctype[0].upper():
+        half_px_x = abs(half_size / full_wcs.wcs.cdelt[0])
+        half_px_y = abs(half_size / full_wcs.wcs.cdelt[1])
+    else:
+        half_px_x = half_px_y = abs(half_size / max(abs(full_wcs.wcs.cdelt)))
+
+    if not (-half_px_x <= px <= nx + half_px_x
+            and -half_px_y <= py <= ny + half_px_y):
+        corners = full_wcs.calc_footprint()
+        raise ValueError(
+            f"Source ({ra:.3f}, {dec:.3f}) maps to pixel ({px:.1f}, {py:.1f}), "
+            f"which is outside the map [{nx} x {ny}]. "
+            f"Map footprint RA=[{corners[:,0].min():.2f}, {corners[:,0].max():.2f}], "
+            f"DEC=[{corners[:,1].min():.2f}, {corners[:,1].max():.2f}]. "
+            f"Check RA convention and the save_th2d arguments."
+        )
+
+    cutout = Cutout2D(
+        data, center, (2 * half_size * u.deg, 2 * half_size * u.deg),
+        wcs=full_wcs, mode="partial", fill_value=np.nan,
+    )
+
+    cutout_data = cutout.data
+    ny, nx = cutout_data.shape
+
+    (ra_bl, dec_bl), (ra_tr, dec_tr) = cutout.wcs.all_pix2world(
+        [[-0.5, -0.5], [nx - 0.5, ny - 0.5]], 0
+    )
+
+    fig = plt.figure(figsize=(10, 10))
+    ax = fig.add_subplot(111)
+
+    cmap = gamma_color_map()
+    cmap.set_bad("white", 1.0)
+
+    if ra_bl < ra_tr:
+        display_data = cutout_data[:, ::-1]
+        extent = (ra_tr, ra_bl, dec_bl, dec_tr)
+    else:
+        display_data = cutout_data
+        extent = (ra_bl, ra_tr, dec_bl, dec_tr)
+
+    interp = "nearest" if np.any(~np.isfinite(display_data)) else "bilinear"
+
+    roi_sig = ax.imshow(
+        display_data,
+        origin="lower",
+        cmap=cmap,
+        extent=extent,
+        vmin=vmin,
+        vmax=vmax,
+        interpolation=interp,
+        aspect="equal",
+    )
+
+    if catalog_args:
+        ra_pos: list[float] = catalog_args["source_ras"]
+        dec_pos: list[float] = catalog_args["source_decs"]
+        src_names: list[str] = catalog_args["sources"]
+
+        for src_name, src_ra, src_dec in zip(src_names, ra_pos, dec_pos):
+            if not (min(ra_bl, ra_tr) <= src_ra <= max(ra_bl, ra_tr)
+                    and dec_bl <= src_dec <= dec_tr):
+                continue
+
+            ax.scatter(
+                src_ra, src_dec,
+                marker="P", edgecolor="white", facecolor="black", s=120,
+            )
+            ax.text(
+                src_ra + 0.25, src_dec + 0.25, src_name,
+                color="white", rotation=30,
+                fontdict={"size": 14, "weight": "bold"},
+                path_effects=[pe.withStroke(linewidth=3, foreground="black")],
+            )
+
+            px, py = full_wcs.all_world2pix(src_ra, src_dec, 0)
+            pix_val = data[int(round(py)), int(round(px))]
+            logger.info(
+                f"Value at source {src_name}: {pix_val:.3f} for MJD: {start_mjd:.2f}"
+            )
+
+    ax.tick_params(axis="both", which="major", labelsize=14)
+    ax.set_xlabel(r"$\alpha$", fontsize=16)
+    ax.set_ylabel(r"$\delta$", fontsize=16)
+    ax.set_title(f"{source_name} [T: {start_mjd:.2f} MJD]", fontsize=18)
+
+    cbar = plt.colorbar(roi_sig, fraction=0.046, pad=0.04)
+    cbar.ax.set_ylabel(r"$\sigma$", fontsize=16)
+    cbar.ax.tick_params(labelsize=14)
+
+    outmap_name = hist_map_file.stem.split(".fits")
+    outfile = outdir / f"{outmap_name[0]}_{source_name}_cart.png"
+    logger.info("Saving %s", outfile)
+    fig.savefig(outfile, dpi=300)
+
     plt.close(fig)

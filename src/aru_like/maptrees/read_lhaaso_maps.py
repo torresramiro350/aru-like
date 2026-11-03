@@ -21,13 +21,13 @@ def load_lhaasomap_metadata(dailymap_path:Path) -> MaptreeMetadataContainer:
             if (m := re.match(r"hon_(\d+)(?:;\d+)?$", k))
         )
 
-        # The nside is hardcoded, 
-        # because we will reproject from a TH2D to skymaps
+        header = f.get("map_header") or f.get("Map_header")
+
         outmaptree_metadata = MaptreeMetadataContainer(
-            nside=1024,
-            ntransits=f["map_header"]["Ltime"].array(library="np")[0]/sday,
-            startmjd=f["map_header"]["MJD0"].array(library="np")[0],
-            stopmjd=f["map_header"]["MJD1"].array(library="np")[0],
+            nside=f["hon_1"].values().size,
+            ntransits=header["Ltime"].array(library="np")[0]/sday,
+            startmjd=header["MJD0"].array(library="np")[0],
+            stopmjd=header["MJD1"].array(library="np")[0],
             analysis_bins=analysis_bins
         )
 
@@ -59,25 +59,27 @@ def load_lhaasomap_data(dailymap_path: Path, bin_id: str) -> ndarrf64:
 
     with up.open(dailymap_path, handler=up.MemmapSource) as f:
 
-        data_histo = f[f"hon_{bin_id}"].to_numpy()[0]
-        acceptance = f[f"hoff_{bin_id}"].to_numpy()[0]
-        livetime   = f["map_header"]["Ltime"].array(library="np")[0]
-        exposure   = acceptance*livetime
+        # header     = f.get("map_header") or f.get("Map_header")
+        data_map = f[f"hon_{bin_id}"].to_numpy()[0]
+        bkg_map  = f[f"hbkg_{bin_id}"].to_numpy()[0]
+        # acceptance = f[f"hoff_{bin_id}"].to_numpy()[0]
+        # livetime   = header["Ltime"].array(library="np")[0]
+        # exposure   = acceptance#*livetime
 
-        data_map,_ = reproject_to_healpix(
-            (data_histo.T, wcs_2d),
-            'icrs',
-            nside=1024,
-            order='bilinear',
-            nested=False,
-        )
+        # data_map,_ = reproject_to_healpix(
+        #     (data_histo.T, wcs_2d),
+        #     'icrs',
+        #     nside=1024,
+        #     order='bilinear',
+        #     nested=False,
+        # )
 
-        exposure_map,_ = reproject_to_healpix(
-            (exposure.T, wcs_2d),
-            'icrs',
-            nside=1024,
-            order='bilinear',
-            nested=False,
-        )
+        # bkg_map,_ = reproject_to_healpix(
+        #     (bkg_histo.T, wcs_2d),
+        #     'icrs',
+        #     nside=1024,
+        #     order='bilinear',
+        #     nested=False,
+        # )
 
-    return data_map,exposure_map
+    return data_map,bkg_map
