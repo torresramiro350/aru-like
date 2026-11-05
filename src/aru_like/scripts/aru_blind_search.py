@@ -35,6 +35,7 @@ def _run_segmentation(args: argparse.Namespace) -> int:
             threshold=args.threshold,
             test_radius=args.test_radius * u.deg,
             resolution=args.resolution * u.arcmin,
+            is_h2d=args.is_h2d
         )
     except Exception as exc:
         logger.error(f"blind_search_segmentation failed: {exc}", exc_info=True)
@@ -105,6 +106,12 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="ARCMIN",
         dest="resolution",
         help="Angular size of one projected pixel [arcmin].",
+    )
+    parser.add_argument(
+        "--is-h2d",
+        dest="is_h2d",
+        help="Using LHAASO data convention of 2Dim histograms?",
+        action="store_true",
     )
     parser.add_argument(
         "--outfile",

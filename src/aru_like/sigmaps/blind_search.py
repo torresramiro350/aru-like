@@ -185,12 +185,45 @@ def blind_search_on_array(
     return average_table
 
 
+def blind_search_on_h2d(
+    skymap: np.ma.MaskedArray,
+    wcs: WCS,
+    src_pix_radius: int,
+    threshold: float,
+) -> Table | None:
+
+    if src_pix_radius == 0:
+        min_npix = 1
+    else:
+        min_npix = int(np.ceil(np.pi * src_pix_radius**2))
+
+    finder  = SourceFinder(min_npix, contrast=0.1, progress_bar=False, deblend=False)
+    sources = finder(skymap, threshold, mask=skymap.mask)
+
+    if sources is None or sources.n_labels == 0:
+        catalog = None
+    try:
+        catalog  = SourceCatalog(skymap,sources,wcs=wcs)
+        catalog  = catalog.to_table(columns=_SEG_COLUMNS)
+        coords   = catalog["sky_centroid"]
+        ras_col  = Column(coords.ra.deg,name="sky_centroid.ra")
+        decs_col = Column(coords.dec.deg,name="sky_centroid.dec")
+        catalog.add_columns([ras_col, decs_col])
+        catalog.remove_column("sky_centroid")
+
+    except Exception as exc:
+        logger.warning("SourceCatalog failed: %s", exc, exc_info=True)
+        catalog = None
+
+    return catalog
+
 def blind_search(
     skymap_filepath: Path,
     src_pix_radius: int,
     threshold: float,
-    test_radius: u.Quantity = 10 * u.deg,
-    resolution: u.Quantity = 3 * u.arcmin,
+    test_radius: u.Quantity|None = 10 * u.deg,
+    resolution: u.Quantity|None = 3 * u.arcmin,
+    is_h2d: bool = False,
 ) -> Table | None:
     """Photutils segmentation-based blind search on a HEALPix significance map.
 
@@ -203,13 +236,32 @@ def blind_search(
     :param threshold: Detection threshold in map units (sigma).
     :param test_radius: Angular half-size of each reprojection patch.
     :param resolution: Angular size of one projected pixel.
+    :param is_h2d: Healpix map or 2D histogram?
     :return: Averaged source catalog as an astropy Table, or ``None``.
     """
-    skymap = hp.read_map(skymap_filepath)
-    return blind_search_on_array(
-        skymap,
-        src_pix_radius=src_pix_radius,
-        threshold=threshold,
-        test_radius=test_radius,
-        resolution=resolution,
-    )
+
+    if is_h2d:
+        with fits.open(skymap_filepath) as hdul:
+            primary = hdul["PRIMARY"]
+            data  = hdul[0].data
+
+        wcs = WCS(primary.header)
+        skymap = np.ma.masked_array(data,~np.isfinite(data))
+        catalog = blind_search_on_h2d(
+            skymap,
+            wcs,
+            src_pix_radius=src_pix_radius,
+            threshold=threshold
+        )
+
+    else:
+        skymap = hp.read_map(skymap_filepath)
+        catalog = blind_search_on_array(
+            skymap,
+            src_pix_radius=src_pix_radius,
+            threshold=threshold,
+            test_radius=test_radius,
+            resolution=resolution,
+        )
+
+    return catalog
