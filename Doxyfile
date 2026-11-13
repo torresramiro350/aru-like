@@ -1,0 +1,19 @@
+PROJECT_NAME         = "top_hat_smooth"
+PROJECT_BRIEF        = "Top-hat smoothing for ARU"
+OUTPUT_DIRECTORY     = docs/doxygen
+INPUT                = src/top_hat_smooth.cpp
+RECURSIVE            = NO
+EXTRACT_ALL          = YES
+EXTRACT_ANON_NSPACES = YES
+GENERATE_HTML        = NO
+GENERATE_LATEX       = NO
+GENERATE_XML         = YES
+XML_OUTPUT           = xml
+XML_PROGRAMLISTING   = NO
+QUIET                = YES
+WARN_IF_UNDOCUMENTED = NO
+FILE_PATTERNS     = *.h *.hpp *.cpp *.cc *.cxx
+PREDEFINED = __restrict__= \
+            "py::array_t=std::vector" \
+            "PYBIND11_EXPORT="
+EXCLUDE_SYMBOLS = smooth_impl_* smooth_impl_v2_pfx PYBIND11_MODULE
