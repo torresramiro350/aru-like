@@ -1,16 +1,14 @@
 from pathlib import Path
 
-import healpy as hp
 import uproot as up
-
 from astropy.wcs import WCS
-from reproject import reproject_to_healpix
 
 from ..typing import MaptreeMetadataContainer, ndarrf64
 
 
 def load_lhaasomap_metadata(dailymap_path: Path) -> MaptreeMetadataContainer:
     import re
+
     from astropy import units as u
 
     with up.open(dailymap_path, handler=up.MemmapSource) as f:
