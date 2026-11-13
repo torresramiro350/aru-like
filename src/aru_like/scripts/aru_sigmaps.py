@@ -38,7 +38,7 @@ from aru_like.sigmaps import (
 from aru_like.smoothing import read_smoothed_map
 from aru_like.smoothing.save_smoothed_map import (
     read_smoothed_map_energy,
-    read_smoothed_lhaaso_map
+    read_smoothed_lhaaso_map,
 )
 
 setup_logging()
@@ -224,6 +224,7 @@ def _estimate_ts_and_significance_from_lhaaso_maptree(args: argparse.Namespace) 
     high_fhit_bins
     """
     from scipy.stats import chi2
+
     fhit_bins = args.fhit_bins
 
     logger.info(f"fHit bins: {fhit_bins}")
@@ -245,7 +246,7 @@ def _estimate_ts_and_significance_from_lhaaso_maptree(args: argparse.Namespace) 
 
     safe_mask = np.isfinite(ts_map_all) & (ts_map_all > 0)
     finite_ts = ts_map_all[safe_mask]
-    dof_eff,_,_ = chi2.fit(finite_ts, floc=0, fscale=1)
+    dof_eff, _, _ = chi2.fit(finite_ts, floc=0, fscale=1)
 
     tsmap_name = args.input_smoothed_map_short_term.stem.replace("_smoothed", "")
 
@@ -263,7 +264,7 @@ def _estimate_ts_and_significance_from_lhaaso_maptree(args: argparse.Namespace) 
         dec_step=0.1,
         overwrite=True,
         hist_type="TS",
-        bunit="TS"
+        bunit="TS",
     )
 
     logger.info("Evaluating the significance map")
@@ -283,7 +284,7 @@ def _estimate_ts_and_significance_from_lhaaso_maptree(args: argparse.Namespace) 
         dec_step=0.1,
         overwrite=True,
         hist_type="Significance",
-        bunit="Sigma"
+        bunit="Sigma",
     )
 
     if args.generate_figures:
@@ -296,7 +297,7 @@ def _estimate_ts_and_significance_from_lhaaso_maptree(args: argparse.Namespace) 
             fit_chi2=True,
             is_h2D=True,
         )
-        display_sig_dist(sigmap_all, args.outdir, tsmap_name,is_h2D=True)
+        display_sig_dist(sigmap_all, args.outdir, tsmap_name, is_h2D=True)
 
         logger.info("Plotting the TS map")
         display_ts_h2d(

@@ -8,7 +8,8 @@ from reproject import reproject_to_healpix
 
 from ..typing import MaptreeMetadataContainer, ndarrf64
 
-def load_lhaasomap_metadata(dailymap_path:Path) -> MaptreeMetadataContainer:
+
+def load_lhaasomap_metadata(dailymap_path: Path) -> MaptreeMetadataContainer:
     import re
     from astropy import units as u
 
@@ -25,13 +26,14 @@ def load_lhaasomap_metadata(dailymap_path:Path) -> MaptreeMetadataContainer:
 
         outmaptree_metadata = MaptreeMetadataContainer(
             nside=f["hon_1"].values().size,
-            ntransits=header["Ltime"].array(library="np")[0]/sday,
+            ntransits=header["Ltime"].array(library="np")[0] / sday,
             startmjd=header["MJD0"].array(library="np")[0],
             stopmjd=header["MJD1"].array(library="np")[0],
-            analysis_bins=analysis_bins
+            analysis_bins=analysis_bins,
         )
 
     return outmaptree_metadata
+
 
 def load_lhaasomap_data(dailymap_path: Path, bin_id: str) -> ndarrf64:
     """Read the observed and background count skymaps for a single fhit bin from a
@@ -58,10 +60,9 @@ def load_lhaasomap_data(dailymap_path: Path, bin_id: str) -> ndarrf64:
     wcs_2d.wcs.cdelt = [+0.1, +0.1]
 
     with up.open(dailymap_path, handler=up.MemmapSource) as f:
-
         # header     = f.get("map_header") or f.get("Map_header")
         data_map = f[f"hon_{bin_id}"].to_numpy()[0]
-        bkg_map  = f[f"hbkg_{bin_id}"].to_numpy()[0]
+        bkg_map = f[f"hbkg_{bin_id}"].to_numpy()[0]
         # acceptance = f[f"hoff_{bin_id}"].to_numpy()[0]
         # livetime   = header["Ltime"].array(library="np")[0]
         # exposure   = acceptance#*livetime
@@ -82,4 +83,4 @@ def load_lhaasomap_data(dailymap_path: Path, bin_id: str) -> ndarrf64:
         #     nested=False,
         # )
 
-    return data_map,bkg_map
+    return data_map, bkg_map

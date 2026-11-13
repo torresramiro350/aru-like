@@ -35,7 +35,7 @@ def _run_segmentation(args: argparse.Namespace) -> int:
             threshold=args.threshold,
             test_radius=args.test_radius * u.deg,
             resolution=args.resolution * u.arcmin,
-            is_h2d=args.is_h2d
+            is_h2d=args.is_h2d,
         )
     except Exception as exc:
         logger.error(f"blind_search_segmentation failed: {exc}", exc_info=True)

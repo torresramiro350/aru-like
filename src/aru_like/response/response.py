@@ -8,15 +8,18 @@ import uproot as up
 
 from ..typing import PsfContainmentContainer, ndarrf64, ndarri64
 
-def angular_separation(theta1,phi1,theta2,phi2):
+
+def angular_separation(theta1, phi1, theta2, phi2):
     """
     All inputs in radians. Returns separation in radians.
     theta = polar angle (zenith angle), phi = azimuth.
     """
     dphi = phi1 - phi2
-    cos_psi = (np.cos(theta1) * np.cos(theta2)
-               + np.sin(theta1) * np.sin(theta2) * np.cos(dphi))
+    cos_psi = np.cos(theta1) * np.cos(theta2) + np.sin(theta1) * np.sin(theta2) * np.cos(
+        dphi
+    )
     return np.arccos(np.clip(cos_psi, -1.0, 1.0))
+
 
 def get_all_dec_bins(nside: int, lower_edges: ndarrf64) -> ndarri64:
     """Map every HEALPix pixel to its declination bin index.
@@ -112,20 +115,20 @@ def get_psf_containment_radii(
     """
 
     _is_lhaaso_format: bool = False
-    _is_numeric_name: bool  = False
-    with up.open(response_file,handler=up.MemmapSource) as f:
+    _is_numeric_name: bool = False
+    with up.open(response_file, handler=up.MemmapSource) as f:
         if f.get("wcdaevents") is not None:
             _is_lhaaso_format = True
             analysis_bins = list(range(7))
-            mctheta  = f["wcdaevents"]["mctheta"].array(library="np")
-            mcphi    = f["wcdaevents"]["mcphi"].array(library="np")
+            mctheta = f["wcdaevents"]["mctheta"].array(library="np")
+            mcphi = f["wcdaevents"]["mcphi"].array(library="np")
             rectheta = f["wcdaevents"]["theta"].array(library="np")
-            recphi   = f["wcdaevents"]["phi"].array(library="np")
-            nhit     = f["wcdaevents"]["Nhit"].array(library="np")
-            bkgflag  = f["wcdaevents"]["bkgflag"].array(library="np")
-            eweit    = f["wcdaevents"]["eweit"].array(library="np")
-            wperiod  = f["wcdaevents"]["wperiod"].array(library="np")
-        else:    
+            recphi = f["wcdaevents"]["phi"].array(library="np")
+            nhit = f["wcdaevents"]["Nhit"].array(library="np")
+            bkgflag = f["wcdaevents"]["bkgflag"].array(library="np")
+            eweit = f["wcdaevents"]["eweit"].array(library="np")
+            wperiod = f["wcdaevents"]["wperiod"].array(library="np")
+        else:
             if f.get("AnalysisBins/id", None) is not None:
                 analysis_bins: list[str] = (
                     f["AnalysisBins/id"].array(library="np").astype(str).tolist()
@@ -137,18 +140,17 @@ def get_psf_containment_radii(
                 )
 
         if _is_lhaaso_format:
-
             # BECAUSE LHAASO only computes one PSF value for the whole sky, then,
             # the lower and upper dec bins are just to keep the same format
             # it will probably be useful in the future?
-            psi  = np.rad2deg(angular_separation(mctheta,mcphi,rectheta,recphi))
+            psi = np.rad2deg(angular_separation(mctheta, mcphi, rectheta, recphi))
             sign = np.where(bkgflag != 0, +1.0, -1.0)
-            w    = sign * eweit * wperiod
+            w = sign * eweit * wperiod
 
-            binedges: ndarri64 = np.array([30,60,100,200,300,500,800,2000])
-            bin_idx: ndarri64  = np.digitize(nhit, binedges, right=False) - 1
-            psi_bins: ndarrf64 = np.linspace(0.0,psi.max(),int(psi.max()/0.1)) 
-            decbins: ndarrf64  = np.arange(-20,80,5)
+            binedges: ndarri64 = np.array([30, 60, 100, 200, 300, 500, 800, 2000])
+            bin_idx: ndarri64 = np.digitize(nhit, binedges, right=False) - 1
+            psi_bins: ndarrf64 = np.linspace(0.0, psi.max(), int(psi.max() / 0.1))
+            decbins: ndarrf64 = np.arange(-20, 80, 5)
 
             upper_edges: ndarrf64 = decbins[1:]
             lower_edges: ndarrf64 = decbins[:-1]
@@ -157,32 +159,29 @@ def get_psf_containment_radii(
 
             for i in analysis_bins:
                 bin_id = f"hon_{i}"
-                mask   = bin_idx == i
+                mask = bin_idx == i
 
                 del_angle = bh.Histogram(
-                    bh.axis.Variable(psi_bins),
-                    storage=bh.storage.Weight(),
+                    bh.axis.Variable(psi_bins), storage=bh.storage.Weight()
                 )
 
                 if mask.any():
                     if w is None:
                         del_angle.fill(psi[mask])
                     else:
-                        del_angle.fill(psi[mask],weight=w[mask])
+                        del_angle.fill(psi[mask], weight=w[mask])
 
                 else:
                     if w is None:
                         del_angle.fill(psi)
                     else:
-                        del_angle.fill(psi,weight=w)
-
+                        del_angle.fill(psi, weight=w)
 
                 psf = _compute_quantile_from_hist(del_angle)
 
                 response_containment_data[bin_id] = psf
 
         else:
-
             lower_edges: ndarrf64 = f["DecBins/lowerEdge"].array(library="np")
             upper_edges: ndarrf64 = f["DecBins/upperEdge"].array(library="np")
 
@@ -203,7 +202,7 @@ def get_psf_containment_radii(
                             psf_hist, containment_radii_level=containment_radii_level
                         )
                     )
-                
+
         psf_containment_container = PsfContainmentContainer(
             lower_edges=lower_edges,
             upper_edges=upper_edges,

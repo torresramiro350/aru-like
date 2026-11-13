@@ -6,7 +6,7 @@ from aru_like.logging import get_logger, setup_logging
 from aru_like.smoothing import (
     save_smoothed_map,
     save_smoothed_map_energy,
-    save_smoothed_map_lhaaso
+    save_smoothed_map_lhaaso,
 )
 
 setup_logging()
