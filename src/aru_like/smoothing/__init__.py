@@ -1,4 +1,4 @@
-from .save_smoothed_map import (
+from .iomaps import (
     read_smoothed_lhaaso_map,
     read_smoothed_map,
     save_smoothed_map,
