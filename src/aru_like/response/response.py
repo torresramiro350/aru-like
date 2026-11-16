@@ -6,7 +6,12 @@ import healpy as hp
 import numpy as np
 import uproot as up
 
-from ..typing import PsfContainmentContainer, ndarrf64, ndarri64
+from ..typing import (
+    PsfContainmentContainer,
+    LHAASOPSFContainer,
+    ndarrf64,
+    ndarri64
+)
 
 def angular_separation(theta1,phi1,theta2,phi2):
     """
@@ -139,8 +144,7 @@ def get_psf_containment_radii(
             response_containment_data = collections.OrderedDict()
 
             for i in analysis_bins:
-                bin_id = f"hon_{i}"
-                mask   = bin_idx == i
+                mask = bin_idx == i
 
                 del_angle = bh.Histogram(
                     bh.axis.Variable(psi_bins),
@@ -162,7 +166,8 @@ def get_psf_containment_radii(
 
                 psf = _compute_quantile_from_hist(del_angle)
 
-                response_containment_data[bin_id] = psf
+                response_containment_data[i] = psf
+            psf_containment_container = LHAASOPSFContainer(response_containment_data)
 
         else:
 
@@ -187,11 +192,11 @@ def get_psf_containment_radii(
                         )
                     )
                 
-        psf_containment_container = PsfContainmentContainer(
-            lower_edges=lower_edges,
-            upper_edges=upper_edges,
-            dec_bin_containment_map=response_containment_data,
-        )
+            psf_containment_container = PsfContainmentContainer(
+                lower_edges=lower_edges,
+                upper_edges=upper_edges,
+                dec_bin_containment_map=response_containment_data,
+            )
 
         return psf_containment_container  # , lower_edges
 

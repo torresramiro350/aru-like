@@ -68,8 +68,6 @@ def _smooth_lhaaso_maps(args: argparse.Namespace) -> None:
     save_smoothed_map_lhaaso(
         Path(args.maptree_infile),
         Path(args.response_infile),
-        declination_range_min=args.declination_range_min,
-        declination_range_max=args.declination_range_max,
         outfile_path=args.outdir / f"{Path(args.maptree_infile).stem}_smoothed.hd5",
     )
 

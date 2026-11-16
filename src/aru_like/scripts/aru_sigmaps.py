@@ -224,9 +224,10 @@ def _estimate_ts_and_significance_from_lhaaso_maptree(args: argparse.Namespace) 
     high_fhit_bins
     """
     from scipy.stats import chi2
-    fhit_bins = args.fhit_bins
+    low_fhit_bins = args.low_bins
+    high_fhit_bins = args.high_bins
 
-    logger.info(f"fHit bins: {fhit_bins}")
+    logger.info(f"fHit bins: {low_fhit_bins+high_fhit_bins}")
 
     args.outdir.mkdir(parents=True, exist_ok=True)
 
@@ -236,15 +237,17 @@ def _estimate_ts_and_significance_from_lhaaso_maptree(args: argparse.Namespace) 
     )
     logger.info("Reading the long term maptree data")
     _, long_term_maptree = read_smoothed_lhaaso_map(args.input_smoothed_map_long_term)
+    bkg_mask = short_term_metadata.mask
 
     ts_map_all = get_ts_lhaaso(
         short_term_maptree=short_term_maptree,
         long_term_maptree=long_term_maptree,
-        fhit_bins=fhit_bins,
+        low_bins=low_fhit_bins,
+        high_bins=high_fhit_bins,
+        mask=bkg_mask
     )
 
-    safe_mask = np.isfinite(ts_map_all) & (ts_map_all > 0)
-    finite_ts = ts_map_all[safe_mask]
+    finite_ts = ts_map_all.compressed()
     dof_eff,_,_ = chi2.fit(finite_ts, floc=0, fscale=1)
 
     tsmap_name = args.input_smoothed_map_short_term.stem.replace("_smoothed", "")
@@ -252,38 +255,38 @@ def _estimate_ts_and_significance_from_lhaaso_maptree(args: argparse.Namespace) 
     save_th2d(
         args.outdir / f"ts_skymap_{tsmap_name}_all_bins.fits.gz",
         ts_map_all,
+        ra_min=short_term_metadata.ra_range[0],
+        ra_max=short_term_metadata.ra_range[1],
+        ra_step=short_term_metadata.ra_width,
+        dec_min=short_term_metadata.dec_range[0],
+        dec_max=short_term_metadata.dec_range[1],
+        dec_step=short_term_metadata.dec_width,
         start_mjd=short_term_metadata.startmjd,
         stop_mjd=short_term_metadata.stopmjd,
         transits=short_term_metadata.ntransits,
-        ra_min=0.0,
-        ra_max=360.0,
-        ra_step=0.1,
-        dec_min=-90.0,
-        dec_max=90.0,
-        dec_step=0.1,
         overwrite=True,
         hist_type="TS",
-        bunit="TS"
+        bunit="TS",
     )
 
     logger.info("Evaluating the significance map")
-    sigmap_all = get_significance_lhaaso(ts_map_all, ndof_eff=dof_eff)
+    sigmap_all = get_significance_lhaaso(ts_map_all,mask=bkg_mask, ndof_eff=dof_eff)
 
     save_th2d(
         args.outdir / f"sigmap_skymap_{tsmap_name}_all_bins.fits.gz",
         sigmap_all,
+        ra_min=short_term_metadata.ra_range[0],
+        ra_max=short_term_metadata.ra_range[1],
+        ra_step=short_term_metadata.ra_width,
+        dec_min=short_term_metadata.dec_range[0],
+        dec_max=short_term_metadata.dec_range[1],
+        dec_step=short_term_metadata.dec_width,
         start_mjd=short_term_metadata.startmjd,
         stop_mjd=short_term_metadata.stopmjd,
         transits=short_term_metadata.ntransits,
-        ra_min=0.0,
-        ra_max=360.0,
-        ra_step=0.1,
-        dec_min=-90.0,
-        dec_max=90.0,
-        dec_step=0.1,
         overwrite=True,
-        hist_type="Significance",
-        bunit="Sigma"
+        hist_type="TS",
+        bunit="TS",
     )
 
     if args.generate_figures:
@@ -423,12 +426,20 @@ def main() -> None:
         "input_smoothed_map_long_term", type=Path, help="Path to long term smoothed map"
     )
     lhaaso_parser.add_argument(
-        "--fhit-bins",
-        dest="fhit_bins",
+        "--low-bins",
+        dest="low_bins",
         type=str,
         nargs="+",
         required=True,
-        help="fHit bins",
+        help="Low fHit bins",
+    )
+    lhaaso_parser.add_argument(
+        "--high-bins",
+        dest="high_bins",
+        type=str,
+        nargs="+",
+        required=True,
+        help="High fHit bins",
     )
 
     fhit_parser.set_defaults(handler=_estimate_ts_and_significance_from_fhit_maptree)

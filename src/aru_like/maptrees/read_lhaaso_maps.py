@@ -1,14 +1,14 @@
 from pathlib import Path
 
-import healpy as hp
+import numpy as np
 import uproot as up
 
 from astropy.wcs import WCS
 from reproject import reproject_to_healpix
 
-from ..typing import MaptreeMetadataContainer, ndarrf64
+from ..typing import LHAASOMetadataContainer, ndarrf64
 
-def load_lhaasomap_metadata(dailymap_path:Path) -> MaptreeMetadataContainer:
+def load_lhaasomap_metadata(dailymap_path:Path) -> LHAASOMetadataContainer:
     import re
     from astropy import units as u
 
@@ -22,13 +22,31 @@ def load_lhaasomap_metadata(dailymap_path:Path) -> MaptreeMetadataContainer:
         )
 
         header = f.get("map_header") or f.get("Map_header")
+        data = f["hon_0"]
+        dec_min_deg = -20.
+        dec_max_deg = 80.
+        dec_centers = data.axes[1].centers()
+        ra_centers = data.axes[0].centers()
+        band = (dec_centers >= dec_min_deg) & (dec_centers <= dec_max_deg)
+        mask = np.zeros((ra_centers.size,dec_centers.size), dtype=bool)
+        mask[:, band] = True
 
-        outmaptree_metadata = MaptreeMetadataContainer(
-            nside=f["hon_1"].values().size,
+        outmaptree_metadata = LHAASOMetadataContainer(
+            nbins_ra=data.axes[0].centers().size,
+            nbins_dec=data.axes[1].centers().size,
+            ra_centers=ra_centers,
+            dec_centers=dec_centers,
+            dec_fov_min=-20.,
+            dec_fov_max=80.,
             ntransits=header["Ltime"].array(library="np")[0]/sday,
             startmjd=header["MJD0"].array(library="np")[0],
             stopmjd=header["MJD1"].array(library="np")[0],
-            analysis_bins=analysis_bins
+            ra_width=data.axes[0].width,
+            dec_width=data.axes[1].width,
+            ra_range=[data.axes[0].low,data.axes[0].high],
+            dec_range=[data.axes[1].low,data.axes[1].high],
+            analysis_bins=analysis_bins,
+            mask=mask
         )
 
     return outmaptree_metadata
@@ -47,39 +65,8 @@ def load_lhaasomap_data(dailymap_path: Path, bin_id: str) -> ndarrf64:
     :return: ``(data_map)`` — observed counts skymap
         as flat HEALPix arrays of length ``hp.nside2npix(nside)``
     """
-    n_ra, n_dec = 3600, 1800
-    wcs_2d = WCS(naxis=2)
-    wcs_2d.wcs.ctype = ["RA---CAR", "DEC--CAR"]
-    wcs_2d.wcs.cunit = ["deg", "deg"]
-
-    # Reference pixel = geometric center of the array, in FITS (1-based) coords
-    wcs_2d.wcs.crpix = [n_ra / 2 + 0.5, n_dec / 2 + 0.5]
-    wcs_2d.wcs.crval = [180.0, 0.0]
-    wcs_2d.wcs.cdelt = [+0.1, +0.1]
-
     with up.open(dailymap_path, handler=up.MemmapSource) as f:
-
-        # header     = f.get("map_header") or f.get("Map_header")
-        data_map = f[f"hon_{bin_id}"].to_numpy()[0]
-        bkg_map  = f[f"hbkg_{bin_id}"].to_numpy()[0]
-        # acceptance = f[f"hoff_{bin_id}"].to_numpy()[0]
-        # livetime   = header["Ltime"].array(library="np")[0]
-        # exposure   = acceptance#*livetime
-
-        # data_map,_ = reproject_to_healpix(
-        #     (data_histo.T, wcs_2d),
-        #     'icrs',
-        #     nside=1024,
-        #     order='bilinear',
-        #     nested=False,
-        # )
-
-        # bkg_map,_ = reproject_to_healpix(
-        #     (bkg_histo.T, wcs_2d),
-        #     'icrs',
-        #     nside=1024,
-        #     order='bilinear',
-        #     nested=False,
-        # )
+        data_map = f[f"hon_{bin_id}"].values()
+        bkg_map  = f[f"hbkg_{bin_id}"].values()
 
     return data_map,bkg_map
