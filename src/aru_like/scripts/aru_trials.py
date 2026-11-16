@@ -34,6 +34,8 @@ from aru_like.maptrees import (
     load_maphd5_metadata,
     load_maptree_data,
     load_maptree_metadata,
+    load_lhaasomap_data,
+    load_lhaasomap_metadata,
 )
 from aru_like.response import (
     get_all_dec_bins,
@@ -51,19 +53,35 @@ from aru_like.typing.types_catalog import (
 logger = get_logger(__name__)
 
 
+def _is_lhaaso(path: Path) -> bool:
+    import uproot as up
+    try:
+        with up.open(path, handler=up.MemmapSource) as f:
+            return any(k.startswith("hon_") for k in f.keys())
+    except (FileNotFoundError, OSError, up.DeserializationError):
+        return False
+
+
 def _load_maptree(
     path: Path, bin_ids: list[str]
 ) -> tuple[MaptreeMetadataContainer, ExpCountsMaptreeContainer]:
     """Load selected bins from a ROOT or HDF5 maptree into a MaptreeContainer."""
     container = collections.OrderedDict()
     is_root = path.name.lower().endswith(".root")
+    is_lhaaso = _is_lhaaso(path)
     if is_root:
-        metadata = load_maptree_metadata(path)
+        if is_lhaaso:
+            metadata = load_lhaasomap_metadata(path)
+        else:
+            metadata = load_maptree_metadata(path)
     else:
         metadata = load_maphd5_metadata(path)
     for bin_id in bin_ids:
         if is_root:
-            data_map, _ = load_maptree_data(path, bin_id)
+            if is_lhaaso:
+                data_map, _ = load_lhaasomap_data(path, bin_id)
+            else:
+                data_map, _ = load_maptree_data(path, bin_id)
         else:
             data_map, _ = load_maphd5_data(path, bin_id)
         # container[bin_id] = collections.OrderedDict({"data": data_map, "bkg": bkg_map})
@@ -98,10 +116,6 @@ def main() -> None:
         type=Path,
         required=True,
         help="Detector response file (ROOT) used to derive per-bin PSF smoothing radii.",
-    )
-    parser.add_argument("--low-bins", dest="low_bins", type=str, nargs="+", required=True)
-    parser.add_argument(
-        "--high-bins", dest="high_bins", type=str, nargs="+", required=True
     )
     parser.add_argument("--n-trials", type=int, default=500)
     parser.add_argument(
@@ -158,6 +172,38 @@ def main() -> None:
         nargs=2,
         default=[2, 6],
         help="Significance thresholds for the FAR curve (only used with --far).",
+    )
+
+    subparsers = parser.add_subparsers(dest="subcommand", metavar="SUBCOMMAND")
+    subparsers.required = True
+
+    # Use fhit maps
+    fhit_parser = subparsers.add_parser(
+        "fhit-maps",
+        help="Use fhit convention",
+        parents=[parser],
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    fhit_parser.add_argument(
+        "--low-bins", dest="low_bins", type=str, nargs="+", required=True
+    )
+    fhit_parser.add_argument(
+        "--high-bins", dest="high_bins", type=str, nargs="+", required=True
+    )
+
+    lhaaso_parser = subparsers.add_parser(
+        "lhaaso-maps",
+        help="Use LHAASO layout",
+        parents=[parser],
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    lhaaso_parser.add_argument(
+        "--fhit-bins",
+        dest="fhit_bins",
+        type=str,
+        nargs="+",
+        required=True,
+        help="fHit bins",
     )
 
     args = parser.parse_args()
