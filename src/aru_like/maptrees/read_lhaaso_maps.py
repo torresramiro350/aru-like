@@ -2,14 +2,13 @@ from pathlib import Path
 
 import numpy as np
 import uproot as up
-
 from astropy.wcs import WCS
-from reproject import reproject_to_healpix
 
 from ..typing import LHAASOMetadataContainer, ndarrf64
 
 def load_lhaasomap_metadata(dailymap_path:Path) -> LHAASOMetadataContainer:
     import re
+
     from astropy import units as u
 
     with up.open(dailymap_path, handler=up.MemmapSource) as f:
@@ -51,6 +50,7 @@ def load_lhaasomap_metadata(dailymap_path:Path) -> LHAASOMetadataContainer:
 
     return outmaptree_metadata
 
+
 def load_lhaasomap_data(dailymap_path: Path, bin_id: str) -> ndarrf64:
     """Read the observed and background count skymaps for a single fhit bin from a
     ROOT maptree file.
@@ -69,4 +69,4 @@ def load_lhaasomap_data(dailymap_path: Path, bin_id: str) -> ndarrf64:
         data_map = f[f"hon_{bin_id}"].values()
         bkg_map  = f[f"hbkg_{bin_id}"].values()
 
-    return data_map,bkg_map
+    return data_map, bkg_map

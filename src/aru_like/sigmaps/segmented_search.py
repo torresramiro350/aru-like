@@ -186,10 +186,7 @@ def blind_search_on_array(
 
 
 def blind_search_on_h2d(
-    skymap: np.ma.MaskedArray,
-    wcs: WCS,
-    src_pix_radius: int,
-    threshold: float,
+    skymap: np.ma.MaskedArray, wcs: WCS, src_pix_radius: int, threshold: float
 ) -> Table | None:
 
     if src_pix_radius == 0:
@@ -197,17 +194,17 @@ def blind_search_on_h2d(
     else:
         min_npix = int(np.ceil(np.pi * src_pix_radius**2))
 
-    finder  = SourceFinder(min_npix, contrast=0.1, progress_bar=False, deblend=False)
+    finder = SourceFinder(min_npix, contrast=0.1, progress_bar=False, deblend=False)
     sources = finder(skymap, threshold, mask=skymap.mask)
 
     if sources is None or sources.n_labels == 0:
         catalog = None
     try:
-        catalog  = SourceCatalog(skymap,sources,wcs=wcs)
-        catalog  = catalog.to_table(columns=_SEG_COLUMNS)
-        coords   = catalog["sky_centroid"]
-        ras_col  = Column(coords.ra.deg,name="sky_centroid.ra")
-        decs_col = Column(coords.dec.deg,name="sky_centroid.dec")
+        catalog = SourceCatalog(skymap, sources, wcs=wcs)
+        catalog = catalog.to_table(columns=_SEG_COLUMNS)
+        coords = catalog["sky_centroid"]
+        ras_col = Column(coords.ra.deg, name="sky_centroid.ra")
+        decs_col = Column(coords.dec.deg, name="sky_centroid.dec")
         catalog.add_columns([ras_col, decs_col])
         catalog.remove_column("sky_centroid")
 
@@ -217,19 +214,19 @@ def blind_search_on_h2d(
 
     return catalog
 
+
 def blind_search(
     skymap_filepath: Path,
     src_pix_radius: int,
     threshold: float,
-    test_radius: u.Quantity|None = 10 * u.deg,
-    resolution: u.Quantity|None = 3 * u.arcmin,
+    test_radius: u.Quantity | None = 10 * u.deg,
+    resolution: u.Quantity | None = 3 * u.arcmin,
     is_h2d: bool = False,
 ) -> Table | None:
     """Photutils segmentation-based blind search on a HEALPix significance map.
 
     Reads the map from ``skymap_filepath`` and delegates to
-    :func:`blind_search_segmentation_on_array`. See that function for full
-    parameter documentation.
+    :func:`blind_search_on_array`, which documents all parameters.
 
     :param skymap_filepath: Path to a HEALPix FITS significance map.
     :param src_pix_radius: Expected source radius in projected pixels.
@@ -243,15 +240,12 @@ def blind_search(
     if is_h2d:
         with fits.open(skymap_filepath) as hdul:
             primary = hdul["PRIMARY"]
-            data  = hdul[0].data
+            data = hdul[0].data
 
         wcs = WCS(primary.header)
-        skymap = np.ma.masked_array(data,~np.isfinite(data))
+        skymap = np.ma.masked_array(data, ~np.isfinite(data))
         catalog = blind_search_on_h2d(
-            skymap,
-            wcs,
-            src_pix_radius=src_pix_radius,
-            threshold=threshold
+            skymap, wcs, src_pix_radius=src_pix_radius, threshold=threshold
         )
 
     else:

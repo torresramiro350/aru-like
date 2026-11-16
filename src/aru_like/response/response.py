@@ -13,29 +13,38 @@ from ..typing import (
     ndarri64
 )
 
-def angular_separation(theta1,phi1,theta2,phi2):
+
+def angular_separation(theta1, phi1, theta2, phi2):
     """
     All inputs in radians. Returns separation in radians.
     theta = polar angle (zenith angle), phi = azimuth.
     """
     dphi = phi1 - phi2
-    cos_psi = (np.cos(theta1) * np.cos(theta2)
-               + np.sin(theta1) * np.sin(theta2) * np.cos(dphi))
+    cos_psi = np.cos(theta1) * np.cos(theta2) + np.sin(theta1) * np.sin(theta2) * np.cos(
+        dphi
+    )
     return np.arccos(np.clip(cos_psi, -1.0, 1.0))
 
-def get_all_dec_bins(nside: int, lower_edges: ndarrf64) -> ndarri64:
-    """Map every HEALPix pixel to its corresponding declination bin index.
 
-    Converts each pixel centre to a declination in degrees and uses a binary search
-    against ``lower_edges`` to find the bin it falls into.  The result can be used
-    directly as an index into per-declination arrays (e.g. the PSF containment radii
-    returned by :func:`get_psf_containment_radii`) to build a per-pixel radius map.
+def get_all_dec_bins(nside: int, lower_edges: ndarrf64) -> ndarri64:
+    """Map every HEALPix pixel to its declination bin index.
+
+    Each pixel centre is converted to a declination in degrees, and a binary
+    search against ``lower_edges`` finds the bin it falls into. The result
+    can be used directly as an index into per-declination arrays, such as
+    the PSF containment radii returned by
+    :func:`get_psf_containment_radii`, to build a per-pixel radius map.
 
     :param nside: HEALPix NSIDE parameter of the target skymap
-    :param lower_edges: sorted array of lower declination edges for the response
-        declination bins [degrees], as stored in ``DecBins/lowerEdge``
-    :return: integer array of length ``hp.nside2npix(nside)`` where each element is
-        the index into ``lower_edges`` of the declination bin that contains that pixel
+    :type nside: int
+    :param lower_edges: sorted array of lower declination edges for the
+        response declination bins, in degrees, as stored in
+        ``DecBins/lowerEdge``
+    :type lower_edges: numpy.ndarray
+    :returns: integer array of length ``hp.nside2npix(nside)``. Each element
+        is the index into ``lower_edges`` of the declination bin that
+        contains the corresponding pixel.
+    :rtype: numpy.ndarray
     """
     npix = hp.nside2npix(nside)
     theta, _ = hp.pix2ang(nside, np.arange(npix))
@@ -50,18 +59,23 @@ def get_all_dec_bins(nside: int, lower_edges: ndarrf64) -> ndarri64:
 def _compute_quantile_from_hist(
     psf_hist: bh.Histogram, containment_radii_level: float = 0.68
 ) -> float:
-    """Compute the PSF containment radius at a given probability level from a histogram.
+    """Compute the PSF containment radius at a probability level from a histogram.
 
-    Normalises the histogram to a PDF, builds the empirical CDF, and linearly
-    interpolates to find the bin-centre value at ``containment_radii_level``.  This
-    reproduces ROOT's ``TH1::GetQuantiles`` behaviour using numpy interpolation.
+    The histogram is normalized to a PDF, an empirical CDF is built from it,
+    and the bin-centre value at ``containment_radii_level`` is found by
+    linear interpolation. This reproduces the behaviour of ROOT's
+    ``TH1::GetQuantiles`` using numpy interpolation.
 
     :param psf_hist: 1-D boost-histogram of angular separations for a single
-        (analysis bin, declination bin) pair; raises ``TypeError`` if not a
-        ``bh.Histogram``
-    :param containment_radii_level: desired containment fraction in ``(0, 1]``,
-        e.g. ``0.68`` for 68%
-    :return: PSF containment radius in degrees at the requested containment level
+        (analysis bin, declination bin) pair
+    :type psf_hist: boost_histogram.Histogram
+    :param containment_radii_level: desired containment fraction in
+        ``(0, 1]``, for example ``0.68`` for 68 percent
+    :type containment_radii_level: float
+    :returns: PSF containment radius in degrees at the requested containment
+        level
+    :rtype: float
+    :raises TypeError: if ``psf_hist`` is not a ``boost_histogram.Histogram``
     """
 
     if not isinstance(psf_hist, bh.Histogram):
@@ -77,43 +91,49 @@ def _compute_quantile_from_hist(
 def get_psf_containment_radii(
     response_file: Path, containment_radii_level: float = 0.68
 ) -> PsfContainmentContainer:
-    """Read PSF containment radii for all declination bins from the detector response file.
+    """Read PSF containment radii for all declination bins from the response file.
 
-    Iterates over every fhit analysis bin and every declination bin in the response
-    file, calling :func:`_compute_quantile_from_hist` on each PSF histogram to obtain
-    the containment radius at ``containment_radii_level``.
+    The function iterates over every fhit analysis bin and every declination
+    bin in the response file and calls :func:`_compute_quantile_from_hist`
+    on each PSF histogram to obtain the containment radius at
+    ``containment_radii_level``.
 
-    Bin names are normalised automatically: if the response file stores bins under
-    ``AnalysisBins/id`` (numeric IDs), names are zero-padded to two digits; otherwise
-    the raw string names from ``AnalysisBins/name`` are used.
+    Bin names are normalized automatically. If the response file stores bins
+    under ``AnalysisBins/id``, meaning numeric IDs, names are zero-padded to
+    two digits. Otherwise the raw string names from ``AnalysisBins/name`` are
+    used.
 
-    Use this function for all-sky analyses where a per-pixel radius map is needed.
+    Use this function for all-sky analyses that need a per-pixel radius map.
     For pointed analyses with a known source declination, use
     :func:`get_psf_containment_radii_single_dec_bin` instead.
 
     :param response_file: path to the detector response file in ROOT format
+    :type response_file: pathlib.Path
     :param containment_radii_level: PSF containment fraction in ``(0, 1]``,
-        e.g. ``0.68`` for 68% containment radius
-    :return: ``(PsfContainmentContainer, lower_edges)`` — ordered dict keyed by bin id
-        where each value is a 1-D array of radii in radians (one per declination bin),
-        plus the ``lower_edges`` array needed by :func:`get_all_dec_bins`
+        for example ``0.68`` for the 68 percent containment radius
+    :type containment_radii_level: float
+    :returns: a :class:`PsfContainmentContainer` whose
+        ``dec_bin_containment_map`` is an ordered dict keyed by bin id. Each
+        value is a 1-D array of radii in radians, with one entry per
+        declination bin.
+    :rtype: PsfContainmentContainer
     """
 
     _is_lhaaso_format: bool = False
-    _is_numeric_name: bool  = False
-    with up.open(response_file,handler=up.MemmapSource) as f:
+    _is_numeric_name: bool = False
+    with up.open(response_file, handler=up.MemmapSource) as f:
         if f.get("wcdaevents") is not None:
             _is_lhaaso_format = True
             analysis_bins = list(range(7))
-            mctheta  = f["wcdaevents"]["mctheta"].array(library="np")
-            mcphi    = f["wcdaevents"]["mcphi"].array(library="np")
+            mctheta = f["wcdaevents"]["mctheta"].array(library="np")
+            mcphi = f["wcdaevents"]["mcphi"].array(library="np")
             rectheta = f["wcdaevents"]["theta"].array(library="np")
-            recphi   = f["wcdaevents"]["phi"].array(library="np")
-            nhit     = f["wcdaevents"]["Nhit"].array(library="np")
-            bkgflag  = f["wcdaevents"]["bkgflag"].array(library="np")
-            eweit    = f["wcdaevents"]["eweit"].array(library="np")
-            wperiod  = f["wcdaevents"]["wperiod"].array(library="np")
-        else:    
+            recphi = f["wcdaevents"]["phi"].array(library="np")
+            nhit = f["wcdaevents"]["Nhit"].array(library="np")
+            bkgflag = f["wcdaevents"]["bkgflag"].array(library="np")
+            eweit = f["wcdaevents"]["eweit"].array(library="np")
+            wperiod = f["wcdaevents"]["wperiod"].array(library="np")
+        else:
             if f.get("AnalysisBins/id", None) is not None:
                 analysis_bins: list[str] = (
                     f["AnalysisBins/id"].array(library="np").astype(str).tolist()
@@ -125,18 +145,17 @@ def get_psf_containment_radii(
                 )
 
         if _is_lhaaso_format:
-
             # BECAUSE LHAASO only computes one PSF value for the whole sky, then,
             # the lower and upper dec bins are just to keep the same format
             # it will probably be useful in the future?
-            psi  = np.rad2deg(angular_separation(mctheta,mcphi,rectheta,recphi))
+            psi = np.rad2deg(angular_separation(mctheta, mcphi, rectheta, recphi))
             sign = np.where(bkgflag != 0, +1.0, -1.0)
-            w    = sign * eweit * wperiod
+            w = sign * eweit * wperiod
 
-            binedges: ndarri64 = np.array([30,60,100,200,300,500,800,2000])
-            bin_idx: ndarri64  = np.digitize(nhit, binedges, right=False) - 1
-            psi_bins: ndarrf64 = np.linspace(0.0,psi.max(),int(psi.max()/0.1)) 
-            decbins: ndarrf64  = np.arange(-20,80,5)
+            binedges: ndarri64 = np.array([30, 60, 100, 200, 300, 500, 800, 2000])
+            bin_idx: ndarri64 = np.digitize(nhit, binedges, right=False) - 1
+            psi_bins: ndarrf64 = np.linspace(0.0, psi.max(), int(psi.max() / 0.1))
+            decbins: ndarrf64 = np.arange(-20, 80, 5)
 
             upper_edges: ndarrf64 = decbins[1:]
             lower_edges: ndarrf64 = decbins[:-1]
@@ -147,22 +166,20 @@ def get_psf_containment_radii(
                 mask = bin_idx == i
 
                 del_angle = bh.Histogram(
-                    bh.axis.Variable(psi_bins),
-                    storage=bh.storage.Weight(),
+                    bh.axis.Variable(psi_bins), storage=bh.storage.Weight()
                 )
 
                 if mask.any():
                     if w is None:
                         del_angle.fill(psi[mask])
                     else:
-                        del_angle.fill(psi[mask],weight=w[mask])
+                        del_angle.fill(psi[mask], weight=w[mask])
 
                 else:
                     if w is None:
                         del_angle.fill(psi)
                     else:
-                        del_angle.fill(psi,weight=w)
-
+                        del_angle.fill(psi, weight=w)
 
                 psf = _compute_quantile_from_hist(del_angle)
 
@@ -170,7 +187,6 @@ def get_psf_containment_radii(
             psf_containment_container = LHAASOPSFContainer(response_containment_data)
 
         else:
-
             lower_edges: ndarrf64 = f["DecBins/lowerEdge"].array(library="np")
             upper_edges: ndarrf64 = f["DecBins/upperEdge"].array(library="np")
 
@@ -204,26 +220,33 @@ def get_psf_containment_radii(
 def get_psf_containment_radii_single_dec_bin(
     response_file: Path, source_declination: float, containment_radii_level: float = 0.68
 ) -> PsfContainmentContainer:
-    """Read PSF containment radii at a single declination from the detector response file.
+    """Read PSF containment radii at a single declination from the response file.
 
-    Evaluates the PSF containment radius for every fhit analysis bin at the declination
-    bin that contains ``source_declination``.  Use for pointed analyses where a single
-    radius per analysis bin applies to all pixels.
+    The PSF containment radius is evaluated for every fhit analysis bin at
+    the declination bin that contains ``source_declination``. Use this for
+    pointed analyses where a single radius per analysis bin applies to every
+    pixel.
 
-    Bin names are normalised automatically: if the response file stores bins under
-    ``AnalysisBins/id`` (numeric IDs), names are zero-padded to two digits; otherwise
-    the raw string names from ``AnalysisBins/name`` are used.
+    Bin names are normalized automatically. If the response file stores bins
+    under ``AnalysisBins/id``, meaning numeric IDs, names are zero-padded to
+    two digits. Otherwise the raw string names from ``AnalysisBins/name`` are
+    used.
 
     For all-sky analyses that need a radius at every declination bin, use
     :func:`get_psf_containment_radii` instead.
 
     :param response_file: path to the detector response file in ROOT format
-    :param source_declination: declination [degrees] used to select the response
-        declination bin
+    :type response_file: pathlib.Path
+    :param source_declination: declination in degrees used to select the
+        response declination bin
+    :type source_declination: float
     :param containment_radii_level: PSF containment fraction in ``(0, 1]``,
-        e.g. ``0.68`` for 68% containment radius
-    :return: ``PsfContainmentContainer`` — ordered dict keyed by bin id where each
-        value is a scalar containment radius in radians
+        for example ``0.68`` for the 68 percent containment radius
+    :type containment_radii_level: float
+    :returns: a :class:`PsfContainmentContainer` whose
+        ``dec_bin_containment_map`` is an ordered dict keyed by bin id. Each
+        value is a scalar containment radius in radians.
+    :rtype: PsfContainmentContainer
     """
     _is_numeric_name: bool = False
     with up.open(response_file, handler=up.MemmapSource) as f:
@@ -243,6 +266,7 @@ def get_psf_containment_radii_single_dec_bin(
         # read the PSF for different declination bins
         response_containment_data = collections.OrderedDict()
         dec_bin = np.searchsorted(lower_edges, source_declination, side="right") - 1
+        dec_bin = np.clip(dec_bin, 0, len(lower_edges) - 1)
         for bin_id in analysis_bins:
             bin_name = str(bin_id).zfill(2) if _is_numeric_name else bin_id
             dec_bin_name = str(dec_bin).zfill(2)

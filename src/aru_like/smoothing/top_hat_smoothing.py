@@ -11,126 +11,49 @@ logger = get_logger(__name__)
 def smooth_map(
     skymap: ndarrf64, roi_radius: float | ndarrf64, dec_min: float, dec_max: float
 ) -> ndarrf64:
-    """Perform a top-hat smoothing over a counts maps
+    """Apply a top-hat smoothing kernel to a counts map.
 
-    :param skymap: Maptree skymap (must be a numpy array)
-    :param roi_radius: Single radius or array that stores the size per-pixel of the
-        top-hat region over which to sum
-    :param dec_min: Minimum declination band for experiment
-    :param dec_max: Maximum declination band for experiment
-    :return: Smoothed skymap with pixels outside of FOV set as `hp.UNSEEN`
+    This is a thin wrapper around :func:`top_hat_smooth.smooth`. It sums the
+    input pixels inside a disc centered on each output pixel and returns a
+    new map of the same length. The output is a sum, not an average, so
+    Poisson statistics are preserved for a counts map.
+
+    Only output pixels whose declination lies inside ``[dec_min, dec_max]``
+    are computed. Pixels outside that band are set to ``hp.UNSEEN``, as are
+    pixels whose disc intersects any UNSEEN input pixel.
+
+    :param skymap: input HEALPix map in RING order, with length
+        ``12 * nside**2``
+    :type skymap: numpy.ndarray
+    :param roi_radius: disc radius in radians. Either a floating-point scalar
+        applied to every pixel, or a 1-D array of per-pixel radii with the
+        same length as ``skymap``.
+    :type roi_radius: float or numpy.ndarray
+    :param dec_min: lower declination bound of the valid band, in radians
+    :type dec_min: float
+    :param dec_max: upper declination bound of the valid band, in radians
+    :type dec_max: float
+    :returns: smoothed skymap. Pixels outside the field of view are set to
+        ``hp.UNSEEN``.
+    :rtype: numpy.ndarray
+    :raises RuntimeError: if ``skymap`` is not a valid HEALPix map, if the
+        declination band is empty, or if ``roi_radius`` is invalid
+
+    **Example**
+
+    .. code-block:: python
+
+        import numpy as np
+        from top_hat_smooth import smooth_map
+
+        smoothed = smooth_map(
+            counts_map,
+            roi_radius=np.deg2rad(2.0),
+            dec_min=np.deg2rad(-26.0),
+            dec_max=np.deg2rad(64.0),
+        )
     """
     return smooth(skymap, roi_radius, dec_min, dec_max)
-
-# TODO accelerate the calculation using FFT approach
-# def smooth_h2d(
-#     skymap: ndarrf64, roi_radius: float, pix_size: float, mask: ndarrbool
-# ) -> ndarrf64:
-#     """Smooth a 2-D histogram with a circular top-hat kernel, honoring the FOV mask.
-
-#     The map is passed to :func:`astropy.convolution.convolve` as a masked
-#     array in which pixels outside the field of view are marked invalid
-#     (``mask == False``).  With ``nan_treatment='interpolate'`` and
-#     ``normalize_kernel=True``, the convolution ignores those pixels and
-#     renormalises the kernel weight that actually fell on valid neighbours.
-#     This removes the low-background bias that a zero-filled convolution
-#     (e.g. ``scipy.ndimage.convolve`` with ``fill_value=0``) would produce
-#     along the FOV boundary.
-
-#     The kernel is a discrete top-hat of angular radius *roi_radius*,
-#     converted to a pixel radius ``round(roi_radius / pix_size)``.  This is
-#     a **pixel-space** convolution: it does not correct the projection-
-#     induced RA compression at high declination, so the effective PSF is
-#     slightly elongated in RA near the pole.  The consequence for detection
-#     efficiency and FAR calibration is documented in the analysis notes
-#     (per-DEC FAR bands).
-
-#     Pixels whose kernel footprint overlaps the FOV boundary contain a
-#     model-dependent interpolation and are **not** suitable for the TS
-#     likelihood ratio.  Callers should restrict downstream operations to
-#     :func:`erosion_h2d` of the same mask.
-
-#     :param skymap: 2-D array of counts or expected counts to smooth.
-#     :param roi_radius: angular radius of the circular kernel, in the same
-#         angular unit as *pix_size* (e.g. degrees).
-#     :param pix_size: pixel size, in the same angular unit as *roi_radius*.
-#     :param mask: 2-D boolean array, same shape as *skymap*.  ``True`` means
-#         "inside the FOV / valid"; ``False`` means "outside the FOV".  The
-#         mask is inverted internally (``mask=~mask``) to build the masked
-#         array that astropy expects, because ``np.ma`` uses ``True`` for
-#         *invalid*.
-#     :return: smoothed 2-D array of ``float64``.  Pixels within
-#         ``roi_radius`` of the FOV boundary are filled by interpolation
-#         from valid neighbours and should be excluded from the likelihood
-#         using :func:`erosion_h2d`.  Pixels whose entire kernel footprint
-#         is invalid (isolated pixels in a narrow FOV) remain ``NaN``.
-#     """
-#     from astropy.convolution import convolve, Tophat2DKernel
-
-#     radius = int(np.ceil(roi_radius / pix_size))
-#     kernel = Tophat2DKernel(radius=radius)
-#     smoothed_map = convolve(
-#         np.ma.masked_array(skymap,mask=~mask),
-#         kernel,
-#         nan_treatment='interpolate',
-#         normalize_kernel=True,
-#         boundary='fill',
-#         fill_value=np.nan,
-
-#     )
-
-#     return smoothed_map
-
-# def erosion_h2d(
-#     mask: ndarrbool,roi_radius: float, pix_size: float
-# ) -> ndarrbool:
-#     """Erode an FOV mask by the smoothing kernel radius.
-
-#     The result marks the region of the map where the top-hat kernel used
-#     by :func:`smooth_h2d` lies entirely inside the raw FOV.  This is the
-#     domain where the smoothed maps are finite and unbiased, and where the
-#     noise is stationary, so it is the region where the Poisson
-#     likelihood ratio is well defined with a single effective ``ndof``.
-
-#     The structuring element is a discrete disk of pixel radius
-#     ``round(roi_radius / pix_size)``, matching the kernel built by
-#     :func:`smooth_h2d`.  The two functions **must** be called with the
-#     same *roi_radius* and *pix_size*; otherwise the eroded mask will not
-#     correspond to the set of pixels whose kernel footprint stayed inside
-#     the FOV.
-
-#     Pixels outside the array are treated as outside the FOV
-#     (``border_value=0``), which is correct for a declination cut near the
-#     array edge.  For a mask with RA structure, the RA axis should be
-#     padded periodically (``mode='wrap'``) before eroding, so the RA seam
-#     is not treated as an edge.
-
-#     :param mask: 2-D boolean array, same shape as the map passed to
-#         :func:`smooth_h2d`.  ``True`` means "inside the FOV"; ``False``
-#         means "outside the FOV".  Erosion shrinks the ``True`` region, so
-#         the output is a subset of the input.
-#     :param roi_radius: angular radius of the smoothing kernel, in the
-#         same angular unit as *pix_size*.
-#     :param pix_size: pixel size, in the same angular unit as *roi_radius*.
-#     :return: 2-D boolean array of the same shape as *mask*.  ``True``
-#         marks pixels whose full smoothing kernel lies inside the raw FOV.
-#         ``False`` marks both the original out-of-FOV region and the
-#         boundary ring of width ``round(roi_radius / pix_size)`` pixels.
-#     """
-#     from astropy.convolution import Tophat2DKernel
-#     from scipy.ndimage import binary_erosion
-
-#     radius = int(np.ceil(roi_radius / pix_size))
-#     kernel = Tophat2DKernel(radius=radius)
-#     structuring_element = kernel.array > 0
-
-#     mask_smoothed = binary_erosion(
-#         mask,
-#         structure=structuring_element,
-#         border_value=0,
-#     )
-
-#     return mask_smoothed
 
 def smooth_h2d(
     skymap: ndarrf64, roi_radius: float, pix_size: float, mask: ndarrbool

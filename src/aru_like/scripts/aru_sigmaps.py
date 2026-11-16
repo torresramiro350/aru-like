@@ -14,32 +14,31 @@ from pathlib import Path
 
 import healpy as hp
 import numpy as np
+from aru_like.smoothing.iomaps import (
+    read_smoothed_lhaaso_map,
+    read_smoothed_map_energy,
+)
 
 from aru_like.logging import get_logger, setup_logging
 from aru_like.maptrees import load_exposure_map
 from aru_like.processing import get_exp_counts_map_from_exposure
 from aru_like.sigmaps import (
     display_sig_dist,
+    display_sig_h2d,
     display_sig_map,
     display_ts_dist,
+    display_ts_h2d,
     display_ts_map,
     get_loglike_map,
+    get_significance_lhaaso,
     get_significance_map,
+    get_ts_lhaaso,
     get_ts_map,
     get_ts_map_fava,
     save_skymap,
-    get_ts_lhaaso,
-    get_significance_lhaaso,
     save_th2d,
-    display_sig_h2d,
-    display_ts_h2d,
-    display_sig_source_h2d,
 )
 from aru_like.smoothing import read_smoothed_map
-from aru_like.smoothing.save_smoothed_map import (
-    read_smoothed_map_energy,
-    read_smoothed_lhaaso_map
-)
 
 setup_logging()
 logger = get_logger(__name__)
@@ -299,7 +298,7 @@ def _estimate_ts_and_significance_from_lhaaso_maptree(args: argparse.Namespace) 
             fit_chi2=True,
             is_h2D=True,
         )
-        display_sig_dist(sigmap_all, args.outdir, tsmap_name,is_h2D=True)
+        display_sig_dist(sigmap_all, args.outdir, tsmap_name, is_h2D=True)
 
         logger.info("Plotting the TS map")
         display_ts_h2d(
