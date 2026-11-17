@@ -16,6 +16,18 @@ from .trials import (
     smooth_maptree,
     ts_and_sig_from_data,
 )
+from .trials_h2d import (
+    build_analysis_mask_h2d,
+    get_exp_counts_h2d,
+    build_exp_counts_h2d,
+    poisson_sample_h2d,
+    run_aru_trials_h2d,
+    smooth_maptree_h2d,
+    ts_and_sig_from_h2d,
+    get_dec_band_columns,
+    get_dec_band_edges,
+    read_dec_band_edges,
+)
 from .ts_and_sig_maps import (
     display_sig_dist,
     display_sig_map,
@@ -64,4 +76,14 @@ __all__ = [
     "display_sig_h2d",
     "display_ts_h2d",
     "display_sig_source_h2d",
+    "build_analysis_mask_h2d",
+    "get_exp_counts_h2d",
+    "build_exp_counts_h2d",
+    "poisson_sample_h2d",
+    "run_aru_trials_h2d",
+    "smooth_maptree_h2d",
+    "ts_and_sig_from_h2d",
+    "get_dec_band_columns",
+    "get_dec_band_edges",
+    "read_dec_band_edges",
 ]

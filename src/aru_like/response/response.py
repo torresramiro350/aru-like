@@ -124,7 +124,7 @@ def get_psf_containment_radii(
     with up.open(response_file, handler=up.MemmapSource) as f:
         if f.get("wcdaevents") is not None:
             _is_lhaaso_format = True
-            analysis_bins = list(range(7))
+            analysis_bins = [str(i) for i in range(7)]
             mctheta = f["wcdaevents"]["mctheta"].array(library="np")
             mcphi = f["wcdaevents"]["mcphi"].array(library="np")
             rectheta = f["wcdaevents"]["theta"].array(library="np")
@@ -162,7 +162,7 @@ def get_psf_containment_radii(
 
             response_containment_data = collections.OrderedDict()
 
-            for i in analysis_bins:
+            for i, bin_id in enumerate(analysis_bins):
                 mask = bin_idx == i
 
                 del_angle = bh.Histogram(
@@ -183,7 +183,7 @@ def get_psf_containment_radii(
 
                 psf = _compute_quantile_from_hist(del_angle)
 
-                response_containment_data[i] = psf
+                response_containment_data[bin_id] = psf
             psf_containment_container = LHAASOPSFContainer(response_containment_data)
 
         else:

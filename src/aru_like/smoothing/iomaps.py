@@ -514,7 +514,6 @@ def save_smoothed_map_lhaaso(
             total=len(maptree_metadata.analysis_bins),
             desc="Smoothing data maps",
         ):
-            bin_name = f"hon_{bin_id}"
             data_map, bkg_map = load_data(map_filepath, bin_id)
 
             # NOTE: compute psf map on the fly (avoids high memory usage)
@@ -528,7 +527,7 @@ def save_smoothed_map_lhaaso(
             )
 
             _write_smoothed_map_bin(
-                bin_name,
+                bin_id,
                 obs_group,
                 smoothed_data,
                 data_attrs={"Maptype": "Observation Counts (Smoothed)"},
@@ -543,7 +542,7 @@ def save_smoothed_map_lhaaso(
             )
             
             _write_smoothed_map_bin(
-                bin_name,
+                bin_id,
                 bkg_group,
                 smoothed_bkg,
                 data_attrs={"Maptype": "Background Counts (Smoothed)"},
@@ -557,7 +556,7 @@ def save_smoothed_map_lhaaso(
             )
 
             _write_smoothed_map_bin(
-                bin_name,
+                bin_id,
                 mask_group,
                 smoothed_mask,
                 data_attrs={"Maptype": "Mask (Eroded)"},

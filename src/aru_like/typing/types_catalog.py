@@ -44,13 +44,12 @@ class PsfContainmentContainer:
 
 @dataclass(frozen=True)
 class LHAASOPSFContainer:
-    """Holds data from the PSF with the 68% containment radii per declination
-    bin
+    """68 % PSF containment radii for LHAASO (one value per bin).
 
-    :param dec_bin_containment_map: Map of containment radii per bin,
-                                    per declination band.
+    :param dec_bin_containment_map: ``{bin_id: radius_deg}`` keyed by the
+        string bin id (bin 0 is ``"0"``); radii in degrees.
     """
-
+    
     dec_bin_containment_map: collections.OrderedDict
 
 

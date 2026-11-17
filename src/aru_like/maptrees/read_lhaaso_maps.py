@@ -14,12 +14,15 @@ def load_lhaasomap_metadata(dailymap_path:Path) -> LHAASOMetadataContainer:
     with up.open(dailymap_path, handler=up.MemmapSource) as f:
         sday = u.sday.to(u.s)
         # This part is to get the bins
-        analysis_bins: list[int] = sorted(
-            int(m.group(1))
-            for k in f.keys()
-            if (m := re.match(r"hon_(\d+)(?:;\d+)?$", k))
+        analysis_bins: list[str] = sorted(
+            (
+                m.group(1)
+                for k in f.keys()
+                if (m := re.match(r"hon_(\d+)(?:;\d+)?$", k))
+            ),
+            key=int,
         )
-
+        
         header = f.get("map_header") or f.get("Map_header")
         data = f["hon_0"]
         dec_min_deg = -20.
