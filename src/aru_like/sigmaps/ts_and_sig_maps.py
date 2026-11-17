@@ -11,7 +11,7 @@ from aru_like.processing.skymap_processing import get_exp_counts_map
 
 from ..color_palette import gamma_color_map
 from ..logging import get_logger
-from ..typing import MaptreeContainer, ndarrf64, ndarrbool
+from ..typing import MaptreeContainer, ndarrbool, ndarrf64
 
 logger = get_logger(__name__)
 
@@ -63,7 +63,7 @@ def get_loglike_map(
 
 
 def get_loglike_lhaaso(
-    expected_obs_map: ndarrf64, short_term_map: ndarrf64, mask: ndarrbool,
+    expected_obs_map: ndarrf64, short_term_map: ndarrf64, mask: ndarrbool
 ) -> tuple[ndarrf64, ...]:
     """Compute the per-pixel Poisson log-likelihood under the null and alternative
     hypotheses.
@@ -79,8 +79,8 @@ def get_loglike_lhaaso(
     :return: ``(null_loglike, alt_loglike)`` — per-pixel log-likelihood arrays under
         the null and alternative hypotheses, respectively
     """
-    exp = np.ma.masked_array(expected_obs_map,mask=~mask)
-    obs = np.ma.masked_array(short_term_map,mask=~mask)
+    exp = np.ma.masked_array(expected_obs_map, mask=~mask)
+    obs = np.ma.masked_array(short_term_map, mask=~mask)
     null_hypothesis = np.ma.zeros_like(obs)
     alternative_hypothesis = np.ma.zeros_like(obs)
 
@@ -173,13 +173,13 @@ def compute_null_alt_lhaaso(
         caller applies its own ``hp.UNSEEN`` mask).
     """
     thisdata = obs_and_exp_bin_maps[low_fhit_bins[0]][1]
-    thisdata = np.ma.masked_array(thisdata,mask=~mask)
-    null_tot = np.ma.zeros_like(thisdata,dtype=float)
-    alt_tot = np.ma.zeros_like(null_tot,dtype=float)
+    thisdata = np.ma.masked_array(thisdata, mask=~mask)
+    null_tot = np.ma.zeros_like(thisdata, dtype=float)
+    alt_tot = np.ma.zeros_like(null_tot, dtype=float)
 
     for bin_id in low_fhit_bins:
         exp_map, obs_map = obs_and_exp_bin_maps[bin_id]
-        null, alt = get_loglike_lhaaso(exp_map, obs_map,mask=mask)
+        null, alt = get_loglike_lhaaso(exp_map, obs_map, mask=mask)
         null_tot[mask] += null[mask]
         alt_tot[mask] += alt[mask]
 
@@ -189,7 +189,7 @@ def compute_null_alt_lhaaso(
         exp_map, obs_map = obs_and_exp_bin_maps[bin_id]
         combined_obs[mask] += obs_map[mask]
         combined_exp[mask] += exp_map[mask]
-    high_null, high_alt = get_loglike_lhaaso(combined_exp,combined_obs,mask=mask)
+    high_null, high_alt = get_loglike_lhaaso(combined_exp, combined_obs, mask=mask)
 
     null_tot[mask] += high_null[mask]
     alt_tot[mask] += high_alt[mask]
@@ -332,20 +332,17 @@ def get_ts_lhaaso(
         desc="Estimating log-likelihood maps (fhit bins)",
         disable=disable_progress,
     ):
-        ld = np.ma.masked_array(long_term_maptree[bin_id]["data"],mask=~mask)
-        lb = np.ma.masked_array(long_term_maptree[bin_id]["bkg"],mask=~mask)
-        sb = np.ma.masked_array(short_term_maptree[bin_id]["bkg"],mask=~mask)
-        scale = np.ma.zeros_like(ld,dtype=float)
-        np.divide(sb,lb,out=scale,where=mask)
-        exp = np.ma.zeros_like(ld,dtype=float)
+        ld = np.ma.masked_array(long_term_maptree[bin_id]["data"], mask=~mask)
+        lb = np.ma.masked_array(long_term_maptree[bin_id]["bkg"], mask=~mask)
+        sb = np.ma.masked_array(short_term_maptree[bin_id]["bkg"], mask=~mask)
+        scale = np.ma.zeros_like(ld, dtype=float)
+        np.divide(sb, lb, out=scale, where=mask)
+        exp = np.ma.zeros_like(ld, dtype=float)
         exp[mask] = ld[mask] * scale[mask]
         obs_exp_maptree[bin_id] = (exp.data, short_term_maptree[bin_id]["data"])
 
     null_hyp_map_tot, alt_hyp_map_tot = compute_null_alt_lhaaso(
-        obs_exp_maptree,
-        low_fhit_bins=low_bins,
-        high_fhit_bins=high_bins,
-        mask=mask
+        obs_exp_maptree, low_fhit_bins=low_bins, high_fhit_bins=high_bins, mask=mask
     )
     llratio = -2 * (null_hyp_map_tot - alt_hyp_map_tot)
 
@@ -456,9 +453,7 @@ def get_significance_map(
 
 
 def get_significance_lhaaso(
-    llratio: ndarrf64,
-    mask: ndarrbool,
-    ndof_eff: int = 4,
+    llratio: ndarrf64, mask: ndarrbool, ndof_eff: int = 4
 ) -> ndarrf64:
     """Convert a TS map to a significance map in Gaussian standard deviations.
 
@@ -482,8 +477,8 @@ def get_significance_lhaaso(
     :return: significance map in Gaussian sigmas
     """
     significance = np.zeros_like(llratio)
-    significance = np.ma.masked_array(significance,mask=~mask)
-    significance[mask] = norm.isf(chi2.sf(llratio[mask],ndof_eff))
+    significance = np.ma.masked_array(significance, mask=~mask)
+    significance[mask] = norm.isf(chi2.sf(llratio[mask], ndof_eff))
 
     return significance
 
@@ -575,7 +570,7 @@ def save_skymap(
 
 def save_th2d(
     path_to_file: Path,
-    hist2d: ndarrf64 | np.ma.MaskedArray,   # <- now accepts masked arrays too
+    hist2d: ndarrf64 | np.ma.MaskedArray,  # <- now accepts masked arrays too
     ra_min: float,
     ra_max: float,
     ra_step: float,
@@ -647,7 +642,9 @@ def save_th2d(
     if n_invalid:
         logger.warning(
             "%d/%d bins of %s are masked or NaN (written as NaN + COVERAGE=0)",
-            n_invalid, data.size, path_to_file.name,
+            n_invalid,
+            data.size,
+            path_to_file.name,
         )
 
     # --- 2. WCS (unchanged) ---------------------------------------------
@@ -689,12 +686,10 @@ def save_th2d(
     # --- 4. Companion mask HDU ------------------------------------------
     hdus = [primary_hdu]
     if add_coverage_hdu and n_invalid:
-        coverage = (~invalid).astype(np.uint8)         # 1=valid, 0=masked/NaN
+        coverage = (~invalid).astype(np.uint8)  # 1=valid, 0=masked/NaN
         mask_hdu = fits.ImageHDU(data=coverage, name=coverage_hdu_name)
         mask_hdu.header["BUNIT"] = ("1", "1 = valid, 0 = masked or NaN")
-        mask_hdu.header["COMMENT"] = (
-            "Per-pixel validity mask; COVERAGE = ~mask_numpy_ma"
-        )
+        mask_hdu.header["COMMENT"] = "Per-pixel validity mask; COVERAGE = ~mask_numpy_ma"
         mask_hdu.header["COMMENT"] = (
             "Set coverage_hdu_name='MASK' in save_th2d to write 1=invalid"
         )
@@ -702,6 +697,7 @@ def save_th2d(
 
     fits.HDUList(hdus).writeto(path_to_file, overwrite=overwrite)
     logger.info(f"Saved {path_to_file}")
+
 
 def display_ts_dist(
     ts_map: ndarrf64,

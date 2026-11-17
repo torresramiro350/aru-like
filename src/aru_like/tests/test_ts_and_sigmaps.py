@@ -3,10 +3,12 @@
 Covers:
 
 * ``get_loglike_map``                — Poisson null/alt, UNSEEN propagation, xlogy edge case
+* ``get_loglike_lhaaso``             — masked-array variant, scipy reference, xlogy edge case
 * ``compute_null_alt_maps``          — low/high fhit reduction, out-of-FOV rows, empty high bins
-* ``get_ts_map``                     — low-only and low+high bins, out-of-FOV masking
+* ``get_ts_map``                     — zero-TS sanity, low-only/low+high formula, out-of-FOV masking
 * ``get_ts_map_fava``                — energy-binned TS
-* ``get_significance_map``           — low / mid / high TS regimes, UNSEEN preservation
+* ``get_significance_map``           — low / mid / high TS regimes, UNSEEN preservation,
+                                       monotonicity, boundary-jump bounds
 * ``save_skymap``                    — TS vs. Significance column, optional energy attrs
 * ``display_ts_dist`` / ``display_sig_dist`` — with and without fit
 * ``display_ts_map`` / ``display_sig_map``   — Mollweide PNG round-trip
@@ -27,13 +29,9 @@ matplotlib.use("Agg")  # noqa: E402 -- must precede any pyplot import
 
 import healpy as hp  # noqa: E402
 import numpy as np  # noqa: E402
-from scipy.special import gammaln, xlogy  # noqa: E402
-from scipy.stats import chi2, norm  # noqa: E402
+import pytest  # noqa: E402
+from scipy.stats import chi2, norm, poisson  # noqa: E402
 
-# --------------------------------------------------------------------------- #
-# Make the package importable when tests run from ``src/aru_like/tests/``
-# without the package being pip-installed (src-layout assumption).
-# --------------------------------------------------------------------------- #
 REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -64,20 +62,34 @@ def _pairs(bin_ids, exp_val=5.0, obs_val=5.0, unseen=0, nside=1):
     return out
 
 
+def _bin(data, bkg):
+    return {
+        "data": np.array(data, dtype=np.float64),
+        "bkg": np.array(bkg, dtype=np.float64),
+    }
+
+
 # --------------------------------------------------------------------------- #
-# get_loglike_map
+# get_loglike_map  (UNSEEN-sentinel variant)
 # --------------------------------------------------------------------------- #
 
 
-def test_get_loglike_map_matches_poisson_formula():
-    """Both null and alternative outputs match the analytic formula."""
-    mu = np.full(12, 3.0)
-    k = np.arange(12, dtype=np.float64)
+def test_get_loglike_map_matches_poisson_pmf():
+    """Independent reference: scipy's ``poisson.pmf``. Catches formula bugs that
+    a self-consistent ``xlogy/gammaln`` re-implementation would not."""
+    exp = np.array([5.0, 10.0])
+    obs = np.array([7.0, 10.0])
+    null, alt = tsm.get_loglike_map(exp, obs)
+    np.testing.assert_allclose(null, np.log(poisson.pmf(obs, exp)))
+    np.testing.assert_allclose(alt, np.log(poisson.pmf(obs, obs)))
 
-    null, alt = tsm.get_loglike_map(mu, k)
 
-    np.testing.assert_allclose(null, xlogy(k, mu) - mu - gammaln(k + 1))
-    np.testing.assert_allclose(alt, xlogy(k, k) - k - gammaln(k + 1))
+def test_get_loglike_map_alt_ge_null_pointwise():
+    """alt uses the MLE mean (obs itself), so it must maximize the likelihood."""
+    exp = np.array([1.0, 50.0, 3.0])
+    obs = np.array([10.0, 12.0, 3.0])
+    null, alt = tsm.get_loglike_map(exp, obs)
+    assert np.all(alt >= null)
 
 
 def test_get_loglike_map_preserves_unseen_in_either_input():
@@ -99,11 +111,74 @@ def test_get_loglike_map_zero_k_zero_mu_is_finite():
     """``xlogy(0, 0)`` returns 0, avoiding the ``0 * -inf = nan`` case."""
     mu = np.zeros(12)
     k = np.zeros(12)
-
     null, alt = tsm.get_loglike_map(mu, k)
-
     assert np.all(np.isfinite(null))
     assert np.all(np.isfinite(alt))
+
+
+# --------------------------------------------------------------------------- #
+# get_loglike_lhaaso  (explicit-mask variant, returns np.ma.MaskedArray)
+# --------------------------------------------------------------------------- #
+
+
+def test_get_loglike_lhaaso_matches_scipy_poisson():
+    """Happy path: scipy reference on valid pixels, mask propagation, MLE bound."""
+    expected = np.array(
+        [[1.5, 0.5, 2.0], [3.0, 4.0, 0.1], [0.5, 1.0, 2.5]], dtype=np.float64
+    )
+    observed = np.array(
+        [[0.0, 1.0, 3.0], [2.0, 6.0, 0.0], [1.0, 1.0, 2.0]], dtype=np.float64
+    )
+    mask = np.array(
+        [[True, True, True], [True, False, True], [False, True, True]], dtype=bool
+    )
+
+    null, alt = tsm.get_loglike_lhaaso(expected, observed, mask)
+
+    # Outputs are masked arrays whose mask is the *complement* of the input mask.
+    assert isinstance(null, np.ma.MaskedArray)
+    assert isinstance(alt, np.ma.MaskedArray)
+    assert null.shape == expected.shape
+    assert alt.shape == expected.shape
+    np.testing.assert_array_equal(null.mask, ~mask)
+    np.testing.assert_array_equal(alt.mask, ~mask)
+
+    # Numerical agreement with scipy's log-pmf on valid pixels only.
+    k = observed[mask]
+    mu = expected[mask]
+    np.testing.assert_allclose(
+        null.data[mask], poisson.logpmf(k, mu), rtol=1e-12, atol=1e-12
+    )
+    np.testing.assert_allclose(
+        alt.data[mask], poisson.logpmf(k, k), rtol=1e-12, atol=1e-12
+    )
+
+    # alt (MLE mean = obs) can never be less likely than null.
+    assert np.all(alt.data[mask] >= null.data[mask] - 1e-12)
+
+    # Masked-out pixels keep the zeros_like initial value.
+    assert np.all(null.data[~mask] == 0.0)
+    assert np.all(alt.data[~mask] == 0.0)
+
+
+def test_get_loglike_lhaaso_handles_zero_mu_and_zero_counts():
+    """Exercises the k == 0 / mu == 0 corner case that motivates xlogy."""
+    expected = np.array([[0.0, 0.0, 2.0]], dtype=np.float64)
+    observed = np.array([[0.0, 1.0, 0.0]], dtype=np.float64)
+    mask = np.array([[True, True, True]], dtype=bool)
+
+    null, alt = tsm.get_loglike_lhaaso(expected, observed, mask)
+
+    # k = 0, mu = 0 -> xlogy(0, 0) = 0, log(0!) = 0 => null == 0
+    assert null.data[0, 0] == pytest.approx(0.0)
+    # k = 0, mu = 2 -> -mu - log(0!) = -2
+    assert null.data[0, 2] == pytest.approx(-2.0)
+    # k = 1, mu = 0 -> -inf, matching poisson.logpmf(1, 0)
+    assert null.data[0, 1] == -np.inf
+
+    # Critical: xlogy avoids 0 * -inf = nan in the k == 0, mu == 0 slot.
+    assert not np.any(np.isnan(null.data[mask]))
+    assert not np.any(np.isnan(alt.data[mask]))
 
 
 # --------------------------------------------------------------------------- #
@@ -112,7 +187,6 @@ def test_get_loglike_map_zero_k_zero_mu_is_finite():
 
 
 def test_compute_null_alt_maps_matches_manual_reduction():
-    """Total equals the sum of per-low-bin loglikes plus the combined-high-bin loglike."""
     low = ["a", "b"]
     high = ["c"]
     d = _pairs(low + high)
@@ -121,7 +195,6 @@ def test_compute_null_alt_maps_matches_manual_reduction():
 
     null_a, alt_a = tsm.get_loglike_map(*d["a"])
     null_b, alt_b = tsm.get_loglike_map(*d["b"])
-
     comb_e = sum(d[b][0] for b in high)
     comb_o = sum(d[b][1] for b in high)
     null_c, alt_c = tsm.get_loglike_map(comb_e, comb_o)
@@ -131,14 +204,8 @@ def test_compute_null_alt_maps_matches_manual_reduction():
 
 
 def test_compute_null_alt_maps_out_of_fov_rows_stay_zero():
-    """``valid`` is derived from the first low bin's observed map; masked pixels
-    must remain 0.0 in the returned totals (the caller applies ``hp.UNSEEN``)."""
-    low = ["a"]
-    high = ["b"]
-    d = _pairs(low + high, unseen=3)
-
-    null_tot, alt_tot = tsm.compute_null_alt_maps(d, low, high)
-
+    d = _pairs(["a", "b"], unseen=3)
+    null_tot, alt_tot = tsm.compute_null_alt_maps(d, ["a"], ["b"])
     assert np.all(null_tot[:3] == 0.0)
     assert np.all(alt_tot[:3] == 0.0)
     assert np.all(np.isfinite(null_tot[3:]))
@@ -146,68 +213,68 @@ def test_compute_null_alt_maps_out_of_fov_rows_stay_zero():
 
 
 def test_compute_null_alt_maps_empty_high_bins():
-    """With no high bins, the combined term is exactly zero."""
-    low = ["a"]
-    d = _pairs(low)
-
-    null_tot, alt_tot = tsm.compute_null_alt_maps(d, low, [])
-
+    d = _pairs(["a"])
+    null_tot, alt_tot = tsm.compute_null_alt_maps(d, ["a"], [])
     null_a, alt_a = tsm.get_loglike_map(*d["a"])
     np.testing.assert_allclose(null_tot, null_a)
     np.testing.assert_allclose(alt_tot, alt_a)
 
 
 # --------------------------------------------------------------------------- #
-# get_ts_map
+# get_ts_map  (ported from the old test_ts_and_sig_maps.py — these verify the
+# exact value, not just finiteness)
 # --------------------------------------------------------------------------- #
 
 
-def test_get_ts_map_marks_out_of_fov_as_unseen(monkeypatch):
-    """Pixels that are UNSEEN in the first low-bin observation map become UNSEEN
-    in the TS map, and in-FOV pixels are finite."""
-    npix = _npix(1)
-    valid = np.zeros(npix, dtype=bool)
-    valid[:6] = True
+def test_get_ts_map_zero_when_obs_equals_expected():
+    # exp = ltdata * stbkg / ltbkg = 10 * 2 / 4 = 5, matches stdata -> TS = 0
+    short_term = {"a": _bin(data=[5.0, 5.0], bkg=[2.0, 2.0])}
+    long_term = {"a": _bin(data=[10.0, 10.0], bkg=[4.0, 4.0])}
+    ts = tsm.get_ts_map(short_term, long_term, ["a"], [], disable_progress=True)
+    np.testing.assert_allclose(ts, 0.0)
 
-    def m(v):
-        arr = np.full(npix, v)
-        arr[~valid] = hp.UNSEEN
-        return arr
 
-    short_term = {"a": {"data": m(5.0), "bkg": m(1.0)}}
-    long_term = {"a": {"data": m(5.0), "bkg": m(1.0)}}
+def test_get_ts_map_sums_over_low_bins():
+    short_term = {"a": _bin([7.0], [2.0]), "b": _bin([15.0], [3.0])}
+    long_term = {"a": _bin([10.0], [4.0]), "b": _bin([20.0], [5.0])}
+    null_a, alt_a = tsm.get_loglike_map(np.array([5.0]), np.array([7.0]))
+    null_b, alt_b = tsm.get_loglike_map(np.array([12.0]), np.array([15.0]))
 
-    monkeypatch.setattr(tsm, "get_exp_counts_map", lambda ltdata, ltbkg, stbkg: m(5.0))
-
-    ts = tsm.get_ts_map(
-        short_term, long_term, low_bins=["a"], high_bins=[], disable_progress=True
+    ts_a = tsm.get_ts_map(short_term, long_term, ["a"], [], disable_progress=True)
+    ts_ab = tsm.get_ts_map(short_term, long_term, ["a", "b"], [], disable_progress=True)
+    assert ts_a[0] == pytest.approx(-2 * (null_a[0] - alt_a[0]))
+    assert ts_ab[0] == pytest.approx(
+        -2 * ((null_a[0] + null_b[0]) - (alt_a[0] + alt_b[0]))
     )
 
-    assert np.all(ts[~valid] == hp.UNSEEN)
-    assert np.all(np.isfinite(ts[valid]))
 
-
-def test_get_ts_map_with_high_bins(monkeypatch):
-    """Exercise the high-bin loop and its contribution to the total."""
-    npix = _npix(1)
-    full = lambda v: np.full(npix, v)  # noqa: E731
-
+def test_get_ts_map_high_bins_combined_before_loglike():
+    # low bin "a" contributes zero TS (obs == expected), isolating the high-bin
+    # combination: expected/observed counts of high bins are summed *before*
+    # the log-likelihood is taken.
     short_term = {
-        "a": {"data": full(5.0), "bkg": full(1.0)},
-        "b": {"data": full(3.0), "bkg": full(1.0)},
+        "a": _bin([5.0], [2.0]),
+        "b": _bin([6.0], [2.0]),
+        "c": _bin([3.0], [1.0]),
     }
     long_term = {
-        "a": {"data": full(5.0), "bkg": full(1.0)},
-        "b": {"data": full(3.0), "bkg": full(1.0)},
+        "a": _bin([10.0], [4.0]),
+        "b": _bin([10.0], [5.0]),
+        "c": _bin([8.0], [4.0]),
     }
-    monkeypatch.setattr(tsm, "get_exp_counts_map", lambda ltdata, ltbkg, stbkg: full(5.0))
+    # exp_b = 10*2/5 = 4, exp_c = 8*1/4 = 2 -> combined exp = 6, combined obs = 9
+    expected_null, expected_alt = tsm.get_loglike_map(np.array([6.0]), np.array([9.0]))
 
-    ts = tsm.get_ts_map(
-        short_term, long_term, low_bins=["a"], high_bins=["b"], disable_progress=True
-    )
+    ts = tsm.get_ts_map(short_term, long_term, ["a"], ["b", "c"], disable_progress=True)
+    assert ts[0] == pytest.approx(-2 * (expected_null[0] - expected_alt[0]))
 
-    assert ts.shape == (npix,)
-    assert np.all(np.isfinite(ts))
+
+def test_get_ts_map_unseen_preserved_from_first_low_bin():
+    short_term = {"a": _bin([hp.UNSEEN, 5.0], [2.0, 2.0])}
+    long_term = {"a": _bin([10.0, 10.0], [4.0, 4.0])}
+    ts = tsm.get_ts_map(short_term, long_term, ["a"], [], disable_progress=True)
+    assert ts[0] == hp.UNSEEN
+    assert ts[1] != hp.UNSEEN
 
 
 # --------------------------------------------------------------------------- #
@@ -216,12 +283,9 @@ def test_get_ts_map_with_high_bins(monkeypatch):
 
 
 def test_get_ts_map_fava_basic():
-    """TS = -2 (null - alt); UNSEEN pixels are preserved."""
     null = np.array([-1.0, -2.0, hp.UNSEEN])
     alt = np.array([-0.5, -1.0, hp.UNSEEN])
-
     ts = tsm.get_ts_map_fava(null, alt)
-
     np.testing.assert_allclose(ts[:2], -2 * (null[:2] - alt[:2]))
     assert ts[2] == hp.UNSEEN
 
@@ -259,17 +323,37 @@ def test_get_significance_map_preserves_unseen():
     assert np.isfinite(sig[1])
 
 
+def test_get_significance_map_monotonic_increasing_with_ts():
+    # ndof=22 matches the production default. Stays in the well-behaved region;
+    # see test_regime_boundary_jumps_stay_bounded for the boundary caveat.
+    ts = np.linspace(1.0, 5000.0, 500)
+    sig = tsm.get_significance_map(ts, ndof_eff=22)
+    assert np.all(np.diff(sig) > 0)
+
+
+def test_get_significance_map_regime_boundary_jumps_stay_bounded():
+    # The mid regime re-expresses the tail probability through a 1-dof chi2
+    # (Z = sqrt(chi2.isf(p, 1))) while the low/high regimes don't apply that
+    # same re-mapping, so the three pieces aren't perfectly continuous at
+    # their boundaries. This bounds the existing gap.
+    ndof = 22
+    eps = 1e-3
+    for threshold in (110.0, 1200.0):
+        below, above = tsm.get_significance_map(
+            np.array([threshold - eps, threshold + eps]), ndof_eff=ndof
+        )
+        assert abs(above - below) < 1.0
+
+
 # --------------------------------------------------------------------------- #
 # save_skymap
 # --------------------------------------------------------------------------- #
 
 
 def test_save_skymap_ts_roundtrip(tmp_path):
-    """A TS map survives a write/read cycle, header metadata is present."""
     nside = 1
     ts = np.arange(_npix(nside), dtype=np.float32)
     out = tmp_path / "ts.fits"
-
     tsm.save_skymap(out, ts, 60000.0, 60001.0, 10, skymap_type="TS")
 
     assert out.exists()
@@ -305,7 +389,6 @@ def test_save_skymap_significance_column(tmp_path):
 
 
 def test_save_skymap_energy_attrs(tmp_path):
-    """Energy bounds are written only when both are provided."""
     out = tmp_path / "e.fits"
     tsm.save_skymap(
         out,
@@ -325,39 +408,27 @@ def test_save_skymap_energy_attrs(tmp_path):
 
 
 # --------------------------------------------------------------------------- #
-# display_ts_dist
+# display_ts_dist / display_ts_map
 # --------------------------------------------------------------------------- #
 
 
 def test_display_ts_dist_no_fit(tmp_path):
     ts = np.random.default_rng(0).chisquare(df=1, size=_npix(2))
     ts[:5] = hp.UNSEEN
-
     tsm.display_ts_dist(ts, tmp_path, "basic", dof=1, fit_chi2=False)
-
     assert (tmp_path / "tsmap_basic.png").exists()
 
 
 def test_display_ts_dist_with_fit(tmp_path):
-    """``fit_chi2=True`` exercises the ``chi2.fit`` branch and the fitted overlay."""
     ts = np.random.default_rng(0).chisquare(df=3, size=_npix(2))
-
     tsm.display_ts_dist(ts, tmp_path, "fit", dof=3, fit_chi2=True)
-
     assert (tmp_path / "tsmap_fit.png").exists()
-
-
-# --------------------------------------------------------------------------- #
-# display_ts_map
-# --------------------------------------------------------------------------- #
 
 
 def test_display_ts_map_writes_png(tmp_path):
     ts = np.full(_npix(2), 1.0)
     ts[:5] = hp.UNSEEN
-
     tsm.display_ts_map(ts, "tsout", tmp_path, 60000.0, 60001.0)
-
     assert (tmp_path / "tsout_2d.png").exists()
 
 
@@ -369,18 +440,14 @@ def test_display_ts_map_writes_png(tmp_path):
 def test_display_sig_dist_writes_png(tmp_path):
     sig = np.random.default_rng(0).normal(size=_npix(2))
     sig[:5] = hp.UNSEEN
-
     tsm.display_sig_dist(sig, tmp_path, "sig")
-
     assert (tmp_path / "sigmap_sig.png").exists()
 
 
 def test_display_sig_map_writes_png(tmp_path):
     sig = np.full(_npix(2), 1.0)
     sig[:5] = hp.UNSEEN
-
     tsm.display_sig_map(sig, "sigout", tmp_path, 60000.0, 60001.0)
-
     assert (tmp_path / "sigout_2d.png").exists()
 
 
@@ -390,7 +457,6 @@ def test_display_sig_map_writes_png(tmp_path):
 
 
 def _write_sigmap(tmp_path, nside=64, seed=0):
-    """Create a small significance FITS map for the source-cutout tests."""
     sig = np.random.default_rng(seed).normal(size=_npix(nside)).astype(np.float32)
     f = tmp_path / "sigmap.fits"
     tsm.save_skymap(f, sig, 60000.0, 60001.0, 10, skymap_type="Significance")
@@ -399,17 +465,12 @@ def _write_sigmap(tmp_path, nside=64, seed=0):
 
 def test_display_sig_source_no_catalog(tmp_path):
     f = _write_sigmap(tmp_path)
-
     tsm.display_sig_source(f, tmp_path, ra=83.63, dec=22.02, source_name="Crab")
-
     assert (tmp_path / "sigmap_Crab_cart.png").exists()
 
 
 def test_display_sig_source_with_catalog(tmp_path):
-    """Covers the catalog-overlay branch, including the ``ra > 180`` longitude wrap
-    and the silent skip for sources outside the cutout."""
     f = _write_sigmap(tmp_path)
-
     tsm.display_sig_source(
         f,
         tmp_path,
@@ -417,8 +478,7 @@ def test_display_sig_source_with_catalog(tmp_path):
         dec=22.02,
         source_name="Crab",
         sources=["Crab", "FarAway"],
-        source_ras=[83.63, 200.0],  # FarAway is > 180 deg -> wraps; also off-cutout
+        source_ras=[83.63, 200.0],  # > 180 deg -> wraps; also off-cutout
         source_decs=[22.02, -50.0],
     )
-
     assert (tmp_path / "sigmap_Crab_cart.png").exists()
