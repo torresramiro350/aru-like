@@ -28,11 +28,15 @@ from tqdm import tqdm
 from aru_like.typing.types_catalog import LHAASOPSFContainer
 
 from ..logging import get_logger
-from ..typing import ExpCountsMaptreeContainer, MaptreeContainer, ndarrf64
-from .ts_and_sig_maps import get_significance_lhaaso
 from ..smoothing.top_hat_smoothing import erosion_h2d, smooth_h2d
-from ..typing import LHAASOMetadataContainer, ndarrbool
-from .ts_and_sig_maps import compute_null_alt_lhaaso, save_th2d
+from ..typing import (
+    ExpCountsMaptreeContainer,
+    LHAASOMetadataContainer,
+    MaptreeContainer,
+    ndarrbool,
+    ndarrf64,
+)
+from .ts_and_sig_maps import compute_null_alt_lhaaso, get_significance_lhaaso, save_th2d
 
 logger = get_logger(__name__)
 
@@ -48,9 +52,7 @@ logger = get_logger(__name__)
 
 
 def build_analysis_mask_h2d(
-    fov_mask: ndarrbool,
-    psf_radii: dict[str, float],
-    pix_size: float,
+    fov_mask: ndarrbool, psf_radii: dict[str, float], pix_size: float
 ) -> ndarrbool:
     """Build the pixel mask on which the 2-D TS is evaluated.
 
@@ -71,10 +73,7 @@ def build_analysis_mask_h2d(
 
 
 def get_exp_counts_h2d(
-    ltdata: ndarrf64,
-    ltbkg: ndarrf64,
-    stbkg: ndarrf64,
-    mask: ndarrbool,
+    ltdata: ndarrf64, ltbkg: ndarrf64, stbkg: ndarrf64, mask: ndarrbool
 ) -> ndarrf64:
     """Expected short-term counts for one bin of a 2-D histogram.
 
@@ -87,12 +86,12 @@ def get_exp_counts_h2d(
     :param mask: valid-pixel mask, ``True`` = inside the FOV.
     :return: float64 expected-counts map..
     """
-    ld = np.ma.masked_array(ltdata,mask=~mask)
-    lb = np.ma.masked_array(ltbkg,mask=~mask)
-    sb = np.ma.masked_array(stbkg,mask=~mask)
-    scale = np.ma.zeros_like(ld,dtype=float)
-    np.divide(sb,lb,out=scale,where=mask)
-    exp = np.ma.zeros_like(ld,dtype=float)
+    ld = np.ma.masked_array(ltdata, mask=~mask)
+    lb = np.ma.masked_array(ltbkg, mask=~mask)
+    sb = np.ma.masked_array(stbkg, mask=~mask)
+    scale = np.ma.zeros_like(ld, dtype=float)
+    np.divide(sb, lb, out=scale, where=mask)
+    exp = np.ma.zeros_like(ld, dtype=float)
     exp[mask] = ld[mask] * scale[mask]
 
     return exp.data
@@ -252,9 +251,7 @@ def ts_and_sig_from_h2d(
     ts_map = np.ma.masked_array(ts_vals, mask=~analysis_mask)
 
     dof = ndof_eff if ndof_eff is not None else len(low_fhit_bins) + 1
-    sig_map = get_significance_lhaaso(
-        ts_vals, mask=analysis_mask, ndof_eff=dof
-    )
+    sig_map = get_significance_lhaaso(ts_vals, mask=analysis_mask, ndof_eff=dof)
 
     return ts_map, sig_map
 
@@ -294,9 +291,7 @@ def get_dec_band_edges(
     lo = float(dec_min) + edge_margin
     hi = float(dec_max) - edge_margin
     if hi <= lo:
-        raise ValueError(
-            f"Empty declination range after erosion: [{lo}, {hi}] deg"
-        )
+        raise ValueError(f"Empty declination range after erosion: [{lo}, {hi}] deg")
 
     n_full = int(np.floor((hi - lo) / band_width + 1e-9))
     edges = lo + band_width * np.arange(n_full + 1, dtype=np.float64)
@@ -309,9 +304,7 @@ def get_dec_band_edges(
     return edges
 
 
-def get_dec_band_columns(
-    dec_centers: ndarrf64, band_edges: ndarrf64
-) -> list[ndarrbool]:
+def get_dec_band_columns(dec_centers: ndarrf64, band_edges: ndarrf64) -> list[ndarrbool]:
     """Select the Dec columns (axis 1) of a 2-D map belonging to each band.
 
     A column belongs to band ``i`` when its centre satisfies
@@ -340,14 +333,11 @@ def read_dec_band_edges(table: Table) -> ndarrf64:
     """
     n_bands = int(table.meta["NDECBND"])
     return np.array(
-        [table.meta[f"DBEDG{i}"] for i in range(n_bands + 1)],
-        dtype=np.float64,
+        [table.meta[f"DBEDG{i}"] for i in range(n_bands + 1)], dtype=np.float64
     )
 
 
-def _max_significance_h2d(
-    sig_map: np.ma.MaskedArray, empty_value: float = 0.0
-) -> float:
+def _max_significance_h2d(sig_map: np.ma.MaskedArray, empty_value: float = 0.0) -> float:
     """Return the largest finite unmasked significance of a 2-D map.
 
     :param sig_map: masked 2-D significance map (or a slice of it).
@@ -377,6 +367,7 @@ def _max_significance_per_dec_band_h2d(
         ],
         dtype=np.float64,
     )
+
 
 def _save_trial_maps_h2d(
     outdir: Path,
@@ -493,9 +484,7 @@ def run_aru_trials_h2d(
     rng = np.random.default_rng(seed)
 
     analysis_mask = build_analysis_mask_h2d(
-        fov_mask,
-        {b: psf_radii.dec_bin_containment_map[b] for b in needed},
-        pix_size,
+        fov_mask, {b: psf_radii.dec_bin_containment_map[b] for b in needed}, pix_size
     )
     if not analysis_mask.any():
         raise ValueError("Analysis mask is empty after erosion")
@@ -523,13 +512,9 @@ def run_aru_trials_h2d(
 
     max_sigmas = np.zeros(n_trials, dtype=np.float64)
     max_sigmas_dec = np.full((n_trials, n_bands), np.nan, dtype=np.float64)
-    for trial in tqdm(
-        range(n_trials), desc="ARU trials (2-D)", disable=disable_progress
-    ):
+    for trial in tqdm(range(n_trials), desc="ARU trials (2-D)", disable=disable_progress):
         sample = poisson_sample_h2d(alt_source, fov_mask, rng)
-        sample_smoothed = smooth_maptree_h2d(
-            sample, psf_radii, pix_size, fov_mask
-        )
+        sample_smoothed = smooth_maptree_h2d(sample, psf_radii, pix_size, fov_mask)
         del sample
 
         ts_map, sig_map = ts_and_sig_from_h2d(
@@ -543,14 +528,10 @@ def run_aru_trials_h2d(
         del sample_smoothed
 
         if outdir_trial_maps is not None:
-            _save_trial_maps_h2d(
-                outdir_trial_maps, trial, tag, ts_map, sig_map, metadata
-            )
+            _save_trial_maps_h2d(outdir_trial_maps, trial, tag, ts_map, sig_map, metadata)
 
         max_sigmas[trial] = _max_significance_h2d(sig_map)
-        max_sigmas_dec[trial] = _max_significance_per_dec_band_h2d(
-            sig_map, band_columns
-        )
+        max_sigmas_dec[trial] = _max_significance_per_dec_band_h2d(sig_map, band_columns)
 
     table = Table(
         data={
@@ -572,9 +553,7 @@ def run_aru_trials_h2d(
     table.meta["NBINSDEC"] = int(metadata.nbins_dec)
     table.meta["RASTEP"] = float(metadata.ra_width)
     table.meta["DECSTEP"] = float(metadata.dec_width)
-    table.meta["NDOF"] = int(
-        ndof_eff if ndof_eff is not None else len(low_fhit_bins) + 1
-    )
+    table.meta["NDOF"] = int(ndof_eff if ndof_eff is not None else len(low_fhit_bins) + 1)
     table.meta["NDECBND"] = n_bands
     table.meta["DBWIDTH"] = float(dec_band_width)
     table.meta["DBMARGIN"] = float(dec_edge_margin)

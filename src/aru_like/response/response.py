@@ -6,12 +6,7 @@ import healpy as hp
 import numpy as np
 import uproot as up
 
-from ..typing import (
-    PsfContainmentContainer,
-    LHAASOPSFContainer,
-    ndarrf64,
-    ndarri64
-)
+from ..typing import LHAASOPSFContainer, PsfContainmentContainer, ndarrf64, ndarri64
 
 
 def angular_separation(theta1, phi1, theta2, phi2):
@@ -207,7 +202,7 @@ def get_psf_containment_radii(
                             psf_hist, containment_radii_level=containment_radii_level
                         )
                     )
-                
+
             psf_containment_container = PsfContainmentContainer(
                 lower_edges=lower_edges,
                 upper_edges=upper_edges,

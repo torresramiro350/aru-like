@@ -168,10 +168,7 @@ def _load_h2d_maptree(
 
 
 def _get_psf_radii_healpix(
-    response_file: Path,
-    bin_ids: list[str],
-    nside: int,
-    source_declination: float | None,
+    response_file: Path, bin_ids: list[str], nside: int, source_declination: float | None
 ) -> dict[str, float] | dict[str, ndarrf64]:
     """Per-bin PSF radii [rad] for the HEALPix (fhit) convention.
 
@@ -217,9 +214,7 @@ def _get_psf_radii_healpix(
     return psf_radii_rad
 
 
-def _get_psf_container_h2d(
-    response_file: Path, bin_ids: list[str]
-) -> LHAASOPSFContainer:
+def _get_psf_container_h2d(response_file: Path, bin_ids: list[str]) -> LHAASOPSFContainer:
     """Compute the LHAASO PSF container and check it covers *bin_ids*.
 
     Same source as :func:`~aru_like.smoothing.iomaps.save_smoothed_map_lhaaso`:
@@ -235,9 +230,7 @@ def _get_psf_container_h2d(
     """
     psf_radii = get_psf_containment_radii(response_file)
     if not isinstance(psf_radii, LHAASOPSFContainer):
-        raise ValueError(
-            f"{response_file} is not a LHAASO response (no 'wcdaevents')"
-        )
+        raise ValueError(f"{response_file} is not a LHAASO response (no 'wcdaevents')")
 
     radii_map = psf_radii.dec_bin_containment_map
     missing = [b for b in bin_ids if b not in radii_map]
@@ -247,8 +240,7 @@ def _get_psf_container_h2d(
             f"Available keys: {list(radii_map.keys())}"
         )
     logger.info(
-        "PSF radii [deg]: "
-        + ", ".join(f"{b}={float(radii_map[b]):.3f}" for b in bin_ids)
+        "PSF radii [deg]: " + ", ".join(f"{b}={float(radii_map[b]):.3f}" for b in bin_ids)
     )
     return psf_radii
 
@@ -318,18 +310,14 @@ def _write_and_plot_trials(
     if args.far:
         thresholds = np.linspace(args.thresholds[0], args.thresholds[1], 200)
         sorted_max_sigma = np.sort(max_sigmas)
-        below_threshold = np.searchsorted(
-            sorted_max_sigma, thresholds, side="right"
-        )
+        below_threshold = np.searchsorted(sorted_max_sigma, thresholds, side="right")
         far_fig = plot_far_curve(
             thresholds=thresholds,
             n_below_threshold=below_threshold,
             n_trials=len(sorted_max_sigma),
             transits_per_trial=transits_per_trial,
         )
-        far_out = (
-            args.outdir / f"far_curve{tag}_ntrials_{len(sorted_max_sigma)}.png"
-        )
+        far_out = args.outdir / f"far_curve{tag}_ntrials_{len(sorted_max_sigma)}.png"
         far_fig.savefig(far_out, dpi=300, bbox_inches="tight")
         plt.close(far_fig)
         logger.info(f"Saved {far_out}")
@@ -370,8 +358,7 @@ def _plot_dec_band_distributions(
         )
         fig.suptitle(f"Dec band {label}")
         out = (
-            args.outdir
-            / f"aru{tag}_trials_distribution_dec_{lo:+05.1f}_{hi:+05.1f}.png"
+            args.outdir / f"aru{tag}_trials_distribution_dec_{lo:+05.1f}_{hi:+05.1f}.png"
         )
         fig.savefig(out, dpi=300)
         plt.close(fig)
@@ -385,10 +372,12 @@ def _plot_dec_band_distributions(
         return
 
     fig, ax = plt.subplots(figsize=(7, 5))
-    ax.fill_between(centres, p02, p97, color="#56B4E9", alpha=0.3,
-                    step="mid", label="95% interval")
-    ax.fill_between(centres, p16, p84, color="#0072B2", alpha=0.4,
-                    step="mid", label="68% interval")
+    ax.fill_between(
+        centres, p02, p97, color="#56B4E9", alpha=0.3, step="mid", label="95% interval"
+    )
+    ax.fill_between(
+        centres, p16, p84, color="#0072B2", alpha=0.4, step="mid", label="68% interval"
+    )
     ax.step(centres, p50, where="mid", color="black", label="Median")
     ax.set_xlabel(r"Declination band centre [deg]")
     ax.set_ylabel(r"Max. $\sigma_{\rm ARU}$ per trial")
@@ -413,9 +402,7 @@ def _run_fhit(args: argparse.Namespace) -> None:
     all_bins = list(args.low_bins) + list(args.high_bins)
 
     logger.info("Reading null hypothesis map")
-    metadata, original_exp_maptree = _load_maptree(
-        args.expected_counts_map, all_bins
-    )
+    metadata, original_exp_maptree = _load_maptree(args.expected_counts_map, all_bins)
 
     src_inj_exp_maptree = None
     if args.expected_counts_map_injected is not None:
@@ -598,17 +585,24 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Significance range for the FAR curve (with --far).",
     )
     common.add_argument(
-        "--low-bins", dest="low_bins", type=str, nargs="+", required=True,
+        "--low-bins",
+        dest="low_bins",
+        type=str,
+        nargs="+",
+        required=True,
         help="Bins treated individually in the likelihood (e.g. 0 1 2).",
     )
     common.add_argument(
-        "--high-bins", dest="high_bins", type=str, nargs="+", required=True,
+        "--high-bins",
+        dest="high_bins",
+        type=str,
+        nargs="+",
+        required=True,
         help="Bins summed into one map before the likelihood (e.g. 5 6).",
     )
 
     parser = argparse.ArgumentParser(
-        description="ARU sensitivity study: Poisson draw -> smooth -> "
-        "TS + significance."
+        description="ARU sensitivity study: Poisson draw -> smooth -> TS + significance."
     )
     subparsers = parser.add_subparsers(
         dest="subcommand", metavar="SUBCOMMAND", required=True
@@ -622,12 +616,10 @@ def _build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     fhit_parser.add_argument(
-        "--dec-min", type=float, required=True,
-        help="FOV lower declination [deg].",
+        "--dec-min", type=float, required=True, help="FOV lower declination [deg]."
     )
     fhit_parser.add_argument(
-        "--dec-max", type=float, required=True,
-        help="FOV upper declination [deg].",
+        "--dec-max", type=float, required=True, help="FOV upper declination [deg]."
     )
     fhit_parser.add_argument(
         "--dec",

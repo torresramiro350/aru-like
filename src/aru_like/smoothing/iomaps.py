@@ -23,13 +23,13 @@ from ..response import (
     get_psf_containment_radii_single_dec_bin,
 )
 from ..typing import (
-    MaptreeContainer,
     LHAASOMetadataContainer,
+    MaptreeContainer,
     MaptreeMetadataContainer,
-    ndarrf64,
     ndarrbool,
+    ndarrf64,
 )
-from .top_hat_smoothing import smooth_map,smooth_h2d,erosion_h2d
+from .top_hat_smoothing import erosion_h2d, smooth_h2d, smooth_map
 
 logger = get_logger(__name__)
 
@@ -67,10 +67,7 @@ def _select_maptree_loaders(maptree_infile: Path) -> tuple[Callable, Callable]:
 
 
 def _write_smoothed_map_bin(
-    bin_id: str,
-    data_group: h5py.Group,
-    map_data: ndarrf64|ndarrbool,
-    data_attrs: dict
+    bin_id: str, data_group: h5py.Group, map_data: ndarrf64 | ndarrbool, data_attrs: dict
 ) -> None:
     """Write one smoothed skymap as a compressed HDF5 dataset inside a group.
 
@@ -445,9 +442,7 @@ def read_smoothed_map_energy(
 
 
 def save_smoothed_map_lhaaso(
-    map_filepath: Path,
-    response_infile: Path,
-    outfile_path: Path,
+    map_filepath: Path, response_infile: Path, outfile_path: Path
 ):
     """Smooth a LHAASO gamma-ray skymap and write it to an HDF5 file.
 
@@ -481,15 +476,13 @@ def save_smoothed_map_lhaaso(
     maptree_metadata = load_metadata(map_filepath)
 
     smoothed_bkg_mask = erosion_h2d(
-        maptree_metadata.mask,
-        roi_radius=5.0,
-        pix_size=maptree_metadata.ra_width
+        maptree_metadata.mask, roi_radius=5.0, pix_size=maptree_metadata.ra_width
     )
 
     with h5py.File(outfile_path, "w", libver="latest") as iohd5:
         outmaptree = iohd5.create_group("maptree")
-        obs_group  = outmaptree.create_group("data")
-        bkg_group  = outmaptree.create_group("bkg")
+        obs_group = outmaptree.create_group("data")
+        bkg_group = outmaptree.create_group("bkg")
         mask_group = outmaptree.create_group("mask")
 
         outmaptree.attrs["nbins_ra"] = maptree_metadata.nbins_ra
@@ -523,7 +516,7 @@ def save_smoothed_map_lhaaso(
                 data_map,
                 roi_radius=psf_radius,
                 pix_size=maptree_metadata.ra_width,
-                mask=maptree_metadata.mask
+                mask=maptree_metadata.mask,
             )
 
             _write_smoothed_map_bin(
@@ -538,9 +531,9 @@ def save_smoothed_map_lhaaso(
                 bkg_map,
                 roi_radius=5.0,
                 pix_size=maptree_metadata.ra_width,
-                mask=maptree_metadata.mask
+                mask=maptree_metadata.mask,
             )
-            
+
             _write_smoothed_map_bin(
                 bin_id,
                 bkg_group,
@@ -552,14 +545,11 @@ def save_smoothed_map_lhaaso(
             smoothed_mask = erosion_h2d(
                 maptree_metadata.mask,
                 roi_radius=psf_radius,
-                pix_size=maptree_metadata.ra_width
+                pix_size=maptree_metadata.ra_width,
             )
 
             _write_smoothed_map_bin(
-                bin_id,
-                mask_group,
-                smoothed_mask,
-                data_attrs={"Maptype": "Mask (Eroded)"},
+                bin_id, mask_group, smoothed_mask, data_attrs={"Maptype": "Mask (Eroded)"}
             )
             del smoothed_mask
 
@@ -615,7 +605,7 @@ def read_smoothed_lhaaso_map(
             ra_range=iohd5["maptree"].attrs["ra_range"],
             dec_range=iohd5["maptree"].attrs["dec_range"],
             analysis_bins=list(iohd5["maptree"]["data"].keys()),
-            mask=iohd5["maptree"].attrs["mask_bkg_smoothed"]
+            mask=iohd5["maptree"].attrs["mask_bkg_smoothed"],
         )
 
         for bin_id in iohd5["maptree"]["data"].keys():
