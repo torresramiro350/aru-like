@@ -18,18 +18,20 @@ def catalog_file(tmp_path):
     return path
 
 
-class TestRetrieveSources:
-    def test_parses_names_and_positions(self, catalog_file):
-        names, ras, decs = retrieve_sources(catalog_file)
-        assert names == ["Crab", "Mrk421"]
-        assert ras == [83.63, 166.11]
-        assert decs == [22.01, 38.21]
+def test_retrieve_sources_parses_names_and_positions(catalog_file):
+    names, ras, decs = retrieve_sources(catalog_file)
+    assert names == ["Crab", "Mrk421"]
+    assert ras == [83.63, 166.11]
+    assert decs == [22.01, 38.21]
 
-    def test_empty_targets_list(self, tmp_path):
-        path = tmp_path / "empty.yaml"
-        with open(path, "w", encoding="utf-8") as f:
-            yaml.safe_dump({"targets": []}, f)
-        names, ras, decs = retrieve_sources(path)
-        assert names == []
-        assert ras == []
-        assert decs == []
+
+def test_retrieve_sources_empty_targets_list(tmp_path):
+    path = tmp_path / "empty.yaml"
+    with open(path, "w", encoding="utf-8") as f:
+        yaml.safe_dump({"targets": []}, f)
+
+    names, ras, decs = retrieve_sources(path)
+
+    assert names == []
+    assert ras == []
+    assert decs == []

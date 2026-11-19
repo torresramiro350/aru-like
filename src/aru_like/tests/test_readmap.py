@@ -56,6 +56,10 @@ def _write_root_maptree(
             f[f"nHit{name}/bkg"].extend({"count": bkg_maps[name]})
 
 
+# TODO: incorporate lhaaso reading/writing maps
+def _write_lhaaso_root_maptre(): ...
+
+
 def _write_hdf5_maptree(
     path: Path,
     data_maps: dict[str, np.ndarray],
