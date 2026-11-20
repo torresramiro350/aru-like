@@ -19,16 +19,20 @@ null and the per-trial smoothed alternative.
 """
 
 import collections
+import warnings
 from pathlib import Path
+from tqdm import tqdm
 
 import numpy as np
 from astropy.table import Table
-from tqdm import tqdm
+from astropy.wcs import WCS
+from photutils.utils.exceptions import NoDetectionsWarning
 
 from aru_like.typing.types_catalog import LHAASOPSFContainer
 
 from ..logging import get_logger
-from ..typing import ExpCountsMaptreeContainer, MaptreeContainer, ndarrf64
+from ..typing import ExpCountsMaptreeContainer, MaptreeContainer, ndarrf64, ndarri64
+from .segmented_search import blind_search_on_h2d
 from .ts_and_sig_maps import get_significance_lhaaso
 from ..smoothing.top_hat_smoothing import erosion_h2d, smooth_h2d
 from ..typing import LHAASOMetadataContainer, ndarrbool
@@ -246,17 +250,18 @@ def ts_and_sig_from_h2d(
         exp_obs_maptree, low_fhit_bins, high_fhit_bins, mask=analysis_mask
     )
 
-    ts_vals = -2.0 * (np.ma.getdata(null_map) - np.ma.getdata(alt_map))
+    # ts_vals = -2.0 * (np.ma.getdata(null_map) - np.ma.getdata(alt_map))
+    ts_vals = -2 * (null_map - alt_map)
     # alt is the MLE, so TS >= 0; clip float round-off.
     # ts_vals = np.where(analysis_mask, np.clip(ts_vals, 0.0, None), np.nan)
-    ts_map = np.ma.masked_array(ts_vals, mask=~analysis_mask)
+    # ts_map = np.ma.masked_array(ts_vals, mask=~analysis_mask)
 
     dof = ndof_eff if ndof_eff is not None else len(low_fhit_bins) + 1
     sig_map = get_significance_lhaaso(
         ts_vals, mask=analysis_mask, ndof_eff=dof
     )
 
-    return ts_map, sig_map
+    return ts_vals, sig_map
 
 
 #: Margin [deg] removed at each FOV edge before building declination bands.
@@ -378,6 +383,141 @@ def _max_significance_per_dec_band_h2d(
         dtype=np.float64,
     )
 
+
+#: Seed threshold [sigma] of the source finder in the trials.  Segments
+#: above this level are detected and their peak significance is stored, so
+#: any detection threshold >= this value can be applied afterwards.
+SEARCH_THRESHOLD_SIGMA: float = 3.0
+
+
+#: Thresholds [sigma] at which the segments found at the seed threshold
+#: are counted (segments whose peak is >= threshold).
+FINDER_COUNT_THRESHOLDS: tuple = (3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0)
+
+def make_h2d_wcs(metadata: LHAASOMetadataContainer) -> WCS:
+    """Build the CAR WCS of a 2-D (Dec x RA) map image.
+
+    Same WCS as the one written by :func:`save_th2d`, so detections from an
+    in-memory map and from a saved trial map have the same coordinates.
+    The image orientation is ``(n_dec, n_ra)``, the transpose of the
+    ``(n_ra, n_dec)`` arrays used in the trials.
+
+    :param metadata: map metadata (binning and ranges).
+    :return: two-axis celestial WCS.
+    """
+    n_ra = int(metadata.nbins_ra)
+    ra_min, ra_max = (float(x) for x in metadata.ra_range)
+    dec_min = float(metadata.dec_range[0])
+    ra_step = float(metadata.ra_width)
+    dec_step = float(metadata.dec_width)
+
+    wcs = WCS(naxis=2)
+    wcs.wcs.ctype = ["RA---CAR", "DEC--CAR"]
+    wcs.wcs.cunit = ["deg", "deg"]
+    wcs.wcs.cdelt = [ra_step, dec_step]
+    wcs.wcs.crval = [0.5 * (ra_min + ra_max), 0.0]
+    wcs.wcs.crpix = [0.5 * (n_ra + 1), 0.5 - dec_min / dec_step]
+    wcs.wcs.lonpole = 0.0
+    return wcs
+
+
+def search_sources_h2d(
+    sig_map: np.ma.MaskedArray,
+    wcs: WCS,
+    band_edges: ndarrf64,
+    src_pix_radii: list[int],
+    threshold: float = SEARCH_THRESHOLD_SIGMA,
+) -> tuple[ndarri64, ndarri64, ndarrf64, ndarrf64]:
+    """Run the 2-D source finder on one trial map for several radii.
+
+    For every radius, :func:`blind_search_on_h2d` is run once at the seed
+    *threshold*.  Each detected segment is assigned to a declination band
+    by the Dec of its centroid (last band includes its upper edge;
+    centroids outside the bands count only in the all-sky numbers), and
+    its peak significance (``max_value``) is kept.
+
+    :param sig_map: significance map, shape ``(n_ra, n_dec)``, masked
+        outside the analysis region.
+    :param wcs: WCS of the transposed image, from :func:`make_h2d_wcs`.
+    :param band_edges: Dec band edges [deg].
+    :param src_pix_radii: source radii [pixels]; minimum segment area is
+        ``ceil(pi * r**2)``.
+    :param threshold: seed threshold [sigma].
+    :return: ``(n_det, n_det_dec, peak, peak_dec)`` with shapes
+        ``(n_rad,)``, ``(n_rad, n_bands)``, ``(n_rad,)`` and
+        ``(n_rad, n_bands)``: number of segments and peak significance of
+        the brightest segment (``NaN`` when there is none).
+        plus ``n_det_thr`` ``(n_rad, n_thr)`` and ``n_det_thr_dec``
+        ``(n_rad, n_thr, n_bands)``: segments whose peak is at least each
+        of :data:`FINDER_COUNT_THRESHOLDS`.
+    """
+    n_rad = len(src_pix_radii)
+    n_bands = len(band_edges) - 1
+    n_det = np.zeros(n_rad, dtype=np.int64)
+    n_det_dec = np.zeros((n_rad, n_bands), dtype=np.int64)
+    peak = np.full(n_rad, np.nan)
+    peak_dec = np.full((n_rad, n_bands), np.nan)
+    thr_grid = np.asarray(FINDER_COUNT_THRESHOLDS, dtype=np.float64)
+    n_thr = thr_grid.size
+    n_det_thr = np.zeros((n_rad, n_thr), dtype=np.int64)
+    n_det_thr_dec = np.zeros((n_rad, n_thr, n_bands), dtype=np.int64)
+
+    image = sig_map.T  # (n_dec, n_ra), the orientation of the WCS
+    for j, radius in enumerate(src_pix_radii):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", NoDetectionsWarning)
+            catalog = blind_search_on_h2d(
+                image, wcs, src_pix_radius=int(radius), threshold=threshold
+            )
+        if catalog is None or len(catalog) == 0:
+            continue
+
+        dec = np.asarray(catalog["sky_centroid.dec"], dtype=np.float64)
+        val = np.asarray(catalog["max_value"], dtype=np.float64)
+        n_det[j] = len(catalog)
+        peak[j] = float(np.nanmax(val))
+        above = val[:, None] >= thr_grid[None, :]  # (n_segments, n_thr)
+        n_det_thr[j] = above.sum(axis=0)
+
+        band_idx = np.searchsorted(band_edges, dec, side="right") - 1
+        band_idx[dec == band_edges[-1]] = n_bands - 1
+        inside = (band_idx >= 0) & (band_idx < n_bands)
+        for b in np.unique(band_idx[inside]):
+            sel = inside & (band_idx == b)
+            n_det_dec[j, b] = int(sel.sum())
+            peak_dec[j, b] = float(np.nanmax(val[sel]))
+            n_det_thr_dec[j, :, b] = above[sel].sum(axis=0)
+
+    return n_det, n_det_dec, peak, peak_dec, n_det_thr, n_det_thr_dec
+
+
+def read_source_radii(table: Table) -> ndarri64:
+    """Recover the source radii [pixels] stored by the trials.
+
+    :param table: trials table from :func:`run_aru_trials_h2d` run with
+        ``src_pix_radii``.
+    :return: radii in the order of the second axis of ``det_max_sigma``.
+    :raises KeyError: if the table has no source-finder results.
+    """
+    n_rad = int(table.meta["NSRCRAD"])
+    return np.array(
+        [table.meta[f"SRCRAD{j}"] for j in range(n_rad)], dtype=np.int64
+    )
+
+
+def read_finder_thresholds(table: Table) -> ndarrf64:
+    """Recover the thresholds at which finder segments were counted.
+
+    :param table: trials table with ``n_det_thr`` columns.
+    :return: thresholds [sigma], in the order of the ``n_det_thr`` axis.
+    :raises KeyError: if the table has no thresholded counts.
+    """
+    n_thr = int(table.meta["NFTHR"])
+    return np.array(
+        [table.meta[f"FTHR{k}"] for k in range(n_thr)], dtype=np.float64
+    )
+
+
 def _save_trial_maps_h2d(
     outdir: Path,
     trial: int,
@@ -437,6 +577,7 @@ def run_aru_trials_h2d(
     source_injected_exp_maptree: ExpCountsMaptreeContainer | None = None,
     dec_band_width: float = 5.0,
     dec_edge_margin: float = BKG_EROSION_DEG,
+    src_pix_radii: list[int] | None = None,
     seed: int | None = None,
     disable_progress: bool = False,
     outdir_trial_maps: Path | None = None,
@@ -462,7 +603,9 @@ def run_aru_trials_h2d(
     :param ndof_eff: effective DOF; defaults to ``len(low_fhit_bins) + 1``.
     :param source_injected_exp_maptree: unsmoothed expected counts with a
         signal injection; activates injection mode when given.
-    :param extra_mask: optional mask ANDed into the analysis mask.
+    :param src_pix_radii: if given, run the 2-D source finder on every
+    trial map at the seed threshold :data:`SEARCH_THRESHOLD_SIGMA`,
+    once per radius [pixels] (see :func:`search_sources_h2d`).
     :param dec_band_width: width of the declination bands [deg].
     :param dec_edge_margin: margin removed at each FOV edge before building
         the bands [deg]; defaults to :data:`BKG_EROSION_DEG`.
@@ -470,9 +613,14 @@ def run_aru_trials_h2d(
     :param disable_progress: suppress the tqdm progress bar.
     :param outdir_trial_maps: if given, write per-trial maps there.
     :return: table with columns ``trial_id``, ``max_sigma`` and
-        ``max_sigma_dec`` (shape ``(n_trials, n_bands)``).  Band edges are
-        stored in the meta as ``DBEDG0 .. DBEDG{n}``; use
-        :func:`read_dec_band_edges` to recover them.
+    ``max_sigma_dec`` ``(n_trials, n_bands)``; with *src_pix_radii*
+    also ``n_det`` / ``det_max_sigma`` ``(n_trials, n_rad)`` and
+    ``n_det_dec`` / ``det_max_sigma_dec`` ``(n_trials, n_rad,
+    n_bands)``.  ``det_max_sigma*`` is the peak significance of the
+    brightest segment (``NaN`` = no segment).  Band edges are stored
+    as ``DBEDG*``, radii as ``SRCRAD*`` and the seed threshold as
+    ``SRCTHR``; see :func:`read_dec_band_edges` and
+    :func:`read_source_radii`.
     :raises ValueError: if ``n_trials <= 0`` or the analysis mask is empty.
     :raises KeyError: if a requested bin is missing from a maptree.
     """
@@ -511,6 +659,25 @@ def run_aru_trials_h2d(
     n_bands = len(band_columns)
     logger.info(f"Declination bands [deg]: {band_edges.tolist()}")
 
+    # Source finder: set up once, run in every trial.
+    do_search = bool(src_pix_radii)
+    if do_search:
+        radii = sorted({int(r) for r in src_pix_radii})
+        n_rad = len(radii)
+        wcs = make_h2d_wcs(metadata)
+        n_det = np.zeros((n_trials, n_rad), dtype=np.int64)
+        n_det_dec = np.zeros((n_trials, n_rad, n_bands), dtype=np.int64)
+        n_fthr = len(FINDER_COUNT_THRESHOLDS)
+        n_det_thr = np.zeros((n_trials, n_rad, n_fthr), dtype=np.int64)
+        n_det_thr_dec = np.zeros(
+            (n_trials, n_rad, n_fthr, n_bands), dtype=np.int64
+        )
+        det_max = np.full((n_trials, n_rad), np.nan)
+        det_max_dec = np.full((n_trials, n_rad, n_bands), np.nan)
+        logger.info(
+            f"Source finder: seed {SEARCH_THRESHOLD_SIGMA:g} sigma, "
+            f"radii {radii} pixels"
+        )
     # Smooth the null once: fixed TS reference for all trials.
     exp_maptree_smoothed = smooth_maptree_h2d(
         original_exp_maptree, psf_radii, pix_size, fov_mask
@@ -552,6 +719,16 @@ def run_aru_trials_h2d(
             sig_map, band_columns
         )
 
+        if do_search:
+            (
+                n_det[trial],
+                n_det_dec[trial],
+                det_max[trial],
+                det_max_dec[trial],
+                n_det_thr[trial],
+                n_det_thr_dec[trial],
+            ) = search_sources_h2d(sig_map, wcs, band_edges, radii)
+
     table = Table(
         data={
             "trial_id": np.arange(n_trials, dtype=np.int64),
@@ -580,4 +757,20 @@ def run_aru_trials_h2d(
     table.meta["DBMARGIN"] = float(dec_edge_margin)
     for i, edge in enumerate(band_edges):
         table.meta[f"DBEDG{i}"] = float(edge)
+    if do_search:
+        table["n_det"] = n_det
+        table["n_det_dec"] = n_det_dec
+        table["det_max_sigma"] = det_max
+        table["det_max_sigma_dec"] = det_max_dec
+        table["det_max_sigma"].unit = "sigma"
+        table["det_max_sigma_dec"].unit = "sigma"
+        table.meta["SRCTHR"] = float(SEARCH_THRESHOLD_SIGMA)
+        table.meta["NSRCRAD"] = n_rad
+        table["n_det_thr"] = n_det_thr
+        table["n_det_thr_dec"] = n_det_thr_dec
+        table.meta["NFTHR"] = n_fthr
+        for k, thr in enumerate(FINDER_COUNT_THRESHOLDS):
+            table.meta[f"FTHR{k}"] = float(thr)
+        for j, radius in enumerate(radii):
+            table.meta[f"SRCRAD{j}"] = int(radius)
     return table
