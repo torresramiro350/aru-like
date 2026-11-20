@@ -5,7 +5,7 @@ from .iomaps import (
     save_smoothed_map_energy,
     save_smoothed_map_lhaaso,
 )
-from .top_hat_smoothing import smooth_map,smooth_h2d,erosion_h2d
+from .top_hat_smoothing import erosion_h2d, smooth_h2d, smooth_map
 
 __all__ = [
     "save_smoothed_map",

@@ -13,11 +13,6 @@ import argparse
 from pathlib import Path
 
 import healpy as hp
-import numpy as np
-from aru_like.smoothing.iomaps import (
-    read_smoothed_lhaaso_map,
-    read_smoothed_map_energy,
-)
 
 from aru_like.logging import get_logger, setup_logging
 from aru_like.maptrees import load_exposure_map
@@ -39,6 +34,7 @@ from aru_like.sigmaps import (
     save_th2d,
 )
 from aru_like.smoothing import read_smoothed_map
+from aru_like.smoothing.iomaps import read_smoothed_lhaaso_map, read_smoothed_map_energy
 
 setup_logging()
 logger = get_logger(__name__)
@@ -223,10 +219,11 @@ def _estimate_ts_and_significance_from_lhaaso_maptree(args: argparse.Namespace) 
     high_fhit_bins
     """
     from scipy.stats import chi2
+
     low_fhit_bins = args.low_bins
     high_fhit_bins = args.high_bins
 
-    logger.info(f"fHit bins: {low_fhit_bins+high_fhit_bins}")
+    logger.info(f"fHit bins: {low_fhit_bins + high_fhit_bins}")
 
     args.outdir.mkdir(parents=True, exist_ok=True)
 
@@ -243,11 +240,11 @@ def _estimate_ts_and_significance_from_lhaaso_maptree(args: argparse.Namespace) 
         long_term_maptree=long_term_maptree,
         low_bins=low_fhit_bins,
         high_bins=high_fhit_bins,
-        mask=bkg_mask
+        mask=bkg_mask,
     )
 
     finite_ts = ts_map_all.compressed()
-    dof_eff,_,_ = chi2.fit(finite_ts, floc=0, fscale=1)
+    dof_eff, _, _ = chi2.fit(finite_ts, floc=0, fscale=1)
 
     tsmap_name = args.input_smoothed_map_short_term.stem.replace("_smoothed", "")
 

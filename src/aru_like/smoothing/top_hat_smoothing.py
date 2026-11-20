@@ -1,9 +1,10 @@
 import numpy as np
+
 from aru_like import smooth
 
 # from numba import njit
 from ..logging import get_logger
-from ..typing import ndarrf64,ndarrbool
+from ..typing import ndarrbool, ndarrf64
 
 logger = get_logger(__name__)
 
@@ -55,13 +56,14 @@ def smooth_map(
     """
     return smooth(skymap, roi_radius, dec_min, dec_max)
 
+
 def smooth_h2d(
     skymap: ndarrf64, roi_radius: float, pix_size: float, mask: ndarrbool
 ) -> ndarrf64:
     """Smooth a 2-D histogram returning SUMS of counts (unnormalized).
 
-    This function uses a top-hat disk kernel WITHOUT normalization. 
-    It returns the sum of counts within the kernel footprint, preserving 
+    This function uses a top-hat disk kernel WITHOUT normalization.
+    It returns the sum of counts within the kernel footprint, preserving
     the Poisson nature of the data (which is required for the likelihood ratio).
     It also wraps the RA axis to avoid artificial edge effects at RA=0/360.
 
@@ -79,8 +81,8 @@ def smooth_h2d(
 
     # 1. Crear el kernel top-hat (disco) SIN normalizar
     # (Asumimos que el eje 0 es RA y el eje 1 es DEC)
-    yy, xx = np.ogrid[-radius:radius+1, -radius:radius+1]
-    disk = (yy*yy + xx*xx <= radius*radius).astype(np.float32)
+    yy, xx = np.ogrid[-radius : radius + 1, -radius : radius + 1]
+    disk = (yy * yy + xx * xx <= radius * radius).astype(np.float32)
 
     # 2. Enmascarar los datos (fuera del FOV -> 0.0)
     # Usamos nan_to_num por si el mapa de entrada contiene NaNs internos
@@ -88,15 +90,13 @@ def smooth_h2d(
     filled_skymap = np.where(mask, safe_skymap, 0.0).astype(np.float32)
 
     # 3. Envolver (wrap) en el eje RA (eje 0)
-    padded = np.concatenate([
-        filled_skymap[-radius:], 
-        filled_skymap, 
-        filled_skymap[:radius]
-    ], axis=0)
+    padded = np.concatenate(
+        [filled_skymap[-radius:], filled_skymap, filled_skymap[:radius]], axis=0
+    )
 
     # 4. Convolucionar (mode='constant' asegura que fuera del array el valor sea 0)
     smoothed_padded = convolve(padded, disk, mode="constant", cval=0.0)
-    
+
     # 5. Quitar el padding
     smoothed = smoothed_padded[radius:-radius].copy()
 
@@ -108,13 +108,11 @@ def smooth_h2d(
     return smoothed
 
 
-def erosion_h2d(
-    mask: ndarrbool, roi_radius: float, pix_size: float
-) -> ndarrbool:
+def erosion_h2d(mask: ndarrbool, roi_radius: float, pix_size: float) -> ndarrbool:
     """Erode an FOV mask by the smoothing kernel radius.
 
-    The result marks the region where the top-hat kernel lies entirely 
-    inside the raw FOV. This ensures that the unnormalized sum returned 
+    The result marks the region where the top-hat kernel lies entirely
+    inside the raw FOV. This ensures that the unnormalized sum returned
     by `smooth_h2d` did not suffer from edge truncation.
 
     :param mask: 2-D boolean array, True means "inside the FOV".
@@ -128,13 +126,9 @@ def erosion_h2d(
     if radius == 0:
         return mask.copy()
 
-    yy, xx = np.ogrid[-radius:radius+1, -radius:radius+1]
-    structuring_element = (yy*yy + xx*xx <= radius*radius)
+    yy, xx = np.ogrid[-radius : radius + 1, -radius : radius + 1]
+    structuring_element = yy * yy + xx * xx <= radius * radius
 
-    mask_smoothed = binary_erosion(
-        mask,
-        structure=structuring_element,
-        border_value=0,
-    )
+    mask_smoothed = binary_erosion(mask, structure=structuring_element, border_value=0)
 
     return mask_smoothed

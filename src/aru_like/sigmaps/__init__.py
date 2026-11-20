@@ -1,14 +1,9 @@
-from .segmented_search import (
-    blind_search,
-    blind_search_on_array,
-    blind_search_on_h2d,
-)
 from .far_figures import (
     plot_far_curve,
     plot_max_significance_distribution,
     plot_null_sig_distribution,
 )
-from .segmented_search import blind_search, blind_search_on_array
+from .segmented_search import blind_search, blind_search_on_array, blind_search_on_h2d
 from .trials import (
     build_exp_counts_maptree,
     poisson_sample_data,
@@ -18,15 +13,15 @@ from .trials import (
 )
 from .trials_h2d import (
     build_analysis_mask_h2d,
-    get_exp_counts_h2d,
     build_exp_counts_h2d,
+    get_dec_band_columns,
+    get_dec_band_edges,
+    get_exp_counts_h2d,
     poisson_sample_h2d,
+    read_dec_band_edges,
     run_aru_trials_h2d,
     smooth_maptree_h2d,
     ts_and_sig_from_h2d,
-    get_dec_band_columns,
-    get_dec_band_edges,
-    read_dec_band_edges,
     make_h2d_wcs,
     search_sources_h2d,
     read_source_radii,
@@ -35,21 +30,21 @@ from .trials_h2d import (
 )
 from .ts_and_sig_maps import (
     display_sig_dist,
+    display_sig_h2d,
     display_sig_map,
+    display_sig_source_h2d,
     display_ts_dist,
+    display_ts_h2d,
     display_ts_map,
+    get_loglike_lhaaso,
     get_loglike_map,
+    get_significance_lhaaso,
     get_significance_map,
+    get_ts_lhaaso,
     get_ts_map,
     get_ts_map_fava,
     save_skymap,
-    get_loglike_lhaaso,
-    get_ts_lhaaso,
-    get_significance_lhaaso,
     save_th2d,
-    display_sig_h2d,
-    display_ts_h2d,
-    display_sig_source_h2d,
 )
 
 __all__ = [

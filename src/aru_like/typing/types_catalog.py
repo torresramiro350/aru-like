@@ -49,7 +49,7 @@ class LHAASOPSFContainer:
     :param dec_bin_containment_map: ``{bin_id: radius_deg}`` keyed by the
         string bin id (bin 0 is ``"0"``); radii in degrees.
     """
-    
+
     dec_bin_containment_map: collections.OrderedDict
 
 
