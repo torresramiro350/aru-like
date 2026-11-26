@@ -1,4 +1,4 @@
-"""Unit tests for ``aru_like.processing.blind_search``.
+"""Unit tests for ``aru_like.sigmaps.segmented_search``.
 
 Covers:
 
@@ -15,25 +15,14 @@ the input nside via ``hp.npix2nside``, so the real projection runs unchanged.
 
 from __future__ import annotations
 
-import importlib
 import logging
-import sys
-from pathlib import Path
 
 import astropy.units as u
 import healpy as hp
 import numpy as np
 import pytest
 
-# --------------------------------------------------------------------------- #
-# Make the package importable when tests run from ``src/aru_like/tests/``
-# without the package being pip-installed (src-layout assumption).
-# --------------------------------------------------------------------------- #
-REPO_ROOT = Path(__file__).resolve().parents[3]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-
-bsm = importlib.import_module("aru_like.sigmaps.segmented_search")
+import aru_like.sigmaps.segmented_search as bsm
 
 # --------------------------------------------------------------------------- #
 # Fixtures / helpers

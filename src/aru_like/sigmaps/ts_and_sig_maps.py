@@ -7,7 +7,7 @@ import numpy as np
 from scipy.special import gammaln, xlogy
 from scipy.stats import chi2, norm
 
-from aru_like.processing.skymap_processing import get_exp_counts_map
+from aru_like.processing.skymap_processing import get_exp_counts_h2d, get_exp_counts_map
 
 from ..color_palette import gamma_color_map
 from ..logging import get_logger
@@ -332,14 +332,13 @@ def get_ts_lhaaso(
         desc="Estimating log-likelihood maps (fhit bins)",
         disable=disable_progress,
     ):
-        ld = np.ma.masked_array(long_term_maptree[bin_id]["data"], mask=~mask)
-        lb = np.ma.masked_array(long_term_maptree[bin_id]["bkg"], mask=~mask)
-        sb = np.ma.masked_array(short_term_maptree[bin_id]["bkg"], mask=~mask)
-        scale = np.ma.zeros_like(ld, dtype=float)
-        np.divide(sb, lb, out=scale, where=mask)
-        exp = np.ma.zeros_like(ld, dtype=float)
-        exp[mask] = ld[mask] * scale[mask]
-        obs_exp_maptree[bin_id] = (exp.data, short_term_maptree[bin_id]["data"])
+        exp = get_exp_counts_h2d(
+            ltdata=long_term_maptree[bin_id]["data"],
+            ltbkg=long_term_maptree[bin_id]["bkg"],
+            stbkg=short_term_maptree[bin_id]["bkg"],
+            mask=mask,
+        )
+        obs_exp_maptree[bin_id] = (exp, short_term_maptree[bin_id]["data"])
 
     null_hyp_map_tot, alt_hyp_map_tot = compute_null_alt_lhaaso(
         obs_exp_maptree, low_fhit_bins=low_bins, high_fhit_bins=high_bins, mask=mask
@@ -424,37 +423,45 @@ def get_significance_map(
     :rtype: numpy.ndarray
     """
     significance: ndarrf64 = np.full_like(llratio, fill_value=hp.UNSEEN)
-
-    # NOTE:  some pixels tend to yield infinite significance and therefore require a
-    # special care. We break the computation of the significance into three realms
-    valid = ~(llratio == hp.UNSEEN)
-    low_ts_regime = valid & (llratio <= low_ts_threshold)
-    mid_ts_regime = valid & (llratio > low_ts_threshold) & (llratio <= high_threshold)
-    high_ts_regime = valid & (llratio > high_threshold)
-
-    # let's get an array to fill the values
-
-    # the low regime is more straightforward as the previous approach,
-    # we just take the original approach
-    # significance[low_ts_regime] = norm.ppf(
-    #     chi2.cdf(llratio[low_ts_regime], ndof_eff), loc=0, scale=1
-    # )
-    significance[low_ts_regime] = norm.isf(chi2.sf(llratio[low_ts_regime], ndof_eff))
-
-    # dealing with the mid-range ts values
-    significance[mid_ts_regime] = np.sqrt(
-        chi2.isf(chi2.sf(llratio[mid_ts_regime], ndof_eff), 1)
+    valid = llratio != hp.UNSEEN
+    significance[valid] = _ts_to_significance(
+        llratio[valid], ndof_eff, low_ts_threshold, high_threshold
     )
+    return significance
 
+
+def _ts_to_significance(
+    ts: ndarrf64, ndof_eff: int, low_ts_threshold: float, high_threshold: float
+) -> ndarrf64:
+    """Three-regime TS -> sigma conversion shared by the HEALPix and 2-D variants.
+
+    See :func:`get_significance_map` for the regimes. *ts* holds valid pixels only.
+    """
+    # NOTE: some pixels tend to yield infinite significance and therefore require
+    # special care. We break the computation of the significance into three realms.
+    ts = np.asarray(ts, dtype=np.float64)
+    significance = np.empty_like(ts)
+    low_ts_regime = ts <= low_ts_threshold
+    mid_ts_regime = (ts > low_ts_threshold) & (ts <= high_threshold)
+    high_ts_regime = ts > high_threshold
+
+    significance[low_ts_regime] = norm.isf(chi2.sf(ts[low_ts_regime], ndof_eff))
+    significance[mid_ts_regime] = np.sqrt(
+        chi2.isf(chi2.sf(ts[mid_ts_regime], ndof_eff), 1)
+    )
     # for very high ts values, we simply take the sqrt of the llratio
-    significance[high_ts_regime] = 0.968 * np.sqrt(llratio[high_ts_regime])
+    significance[high_ts_regime] = 0.968 * np.sqrt(ts[high_ts_regime])
 
     return significance
 
 
 def get_significance_lhaaso(
-    llratio: ndarrf64, mask: ndarrbool, ndof_eff: int = 4
-) -> ndarrf64:
+    llratio: ndarrf64,
+    mask: ndarrbool,
+    ndof_eff: int = 4,
+    low_ts_threshold: float = 110,
+    high_threshold: float = 1200,
+) -> np.ma.MaskedArray:
     """Convert a TS map to a significance map in Gaussian standard deviations.
 
     The conversion is split into three TS regimes to avoid numerical infinities that
@@ -468,17 +475,21 @@ def get_significance_lhaaso(
       ``0.968 * sqrt(TS)``, valid in the tail where the chi-squared becomes
       approximately Gaussian.
 
-    Out-of-FOV pixels (``hp.UNSEEN``) in ``llratio`` are preserved.
+    Pixels outside *mask* are masked in the output.
 
-    :param llratio: TS map (log-likelihood ratio) for the full sky
+    :param llratio: 2-D TS map (log-likelihood ratio)
+    :param mask: ``True`` = pixel used in the analysis
     :param ndof_eff: effective degrees of freedom of the chi-squared distribution.
         Ideally equals the number of analysis bins, but bins with very low statistics
         contribute less than a full degree of freedom.
-    :return: significance map in Gaussian sigmas
+    :param low_ts_threshold: upper bound of the low-TS regime
+    :param high_threshold: lower bound of the high-TS (linear) regime
+    :return: masked significance map in Gaussian sigmas
     """
-    significance = np.zeros_like(llratio)
-    significance = np.ma.masked_array(significance, mask=~mask)
-    significance[mask] = norm.isf(chi2.sf(llratio[mask], ndof_eff))
+    significance = np.ma.masked_array(np.zeros(np.shape(llratio)), mask=~mask)
+    significance[mask] = _ts_to_significance(
+        np.ma.getdata(llratio)[mask], ndof_eff, low_ts_threshold, high_threshold
+    )
 
     return significance
 

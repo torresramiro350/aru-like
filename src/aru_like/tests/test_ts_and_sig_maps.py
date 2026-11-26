@@ -1,4 +1,4 @@
-"""Unit tests for ``aru_like.processing.ts_and_sig_maps``.
+"""Unit tests for ``aru_like.sigmaps.ts_and_sig_maps``.
 
 Covers:
 
@@ -19,25 +19,12 @@ Matplotlib uses the non-interactive Agg backend; no display is required.
 
 from __future__ import annotations
 
-import importlib
-import sys
-from pathlib import Path
+import healpy as hp
+import numpy as np
+import pytest
+from scipy.stats import chi2, norm, poisson
 
-import matplotlib
-
-matplotlib.use("Agg")  # noqa: E402 -- must precede any pyplot import
-
-import healpy as hp  # noqa: E402
-import numpy as np  # noqa: E402
-import pytest  # noqa: E402
-from scipy.stats import chi2, norm, poisson  # noqa: E402
-
-REPO_ROOT = Path(__file__).resolve().parents[3]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-
-tsm = importlib.import_module("aru_like.sigmaps.ts_and_sig_maps")
-
+import aru_like.sigmaps.ts_and_sig_maps as tsm
 
 # --------------------------------------------------------------------------- #
 # Helpers
@@ -343,6 +330,47 @@ def test_get_significance_map_regime_boundary_jumps_stay_bounded():
             np.array([threshold - eps, threshold + eps]), ndof_eff=ndof
         )
         assert abs(above - below) < 1.0
+
+
+# --------------------------------------------------------------------------- #
+# get_significance_lhaaso  (masked 2-D variant)
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize("ts", [25.0, 500.0, 2000.0], ids=["low", "mid", "high"])
+def test_get_significance_lhaaso_matches_healpix_conversion(ts):
+    """Both variants must share the three-regime TS -> sigma conversion."""
+    llratio = np.array([[ts]])
+    mask = np.ones_like(llratio, dtype=bool)
+
+    sig = tsm.get_significance_lhaaso(llratio, mask=mask, ndof_eff=4)
+    expected = tsm.get_significance_map(np.array([ts]), ndof_eff=4)
+
+    np.testing.assert_allclose(np.ma.getdata(sig).ravel(), expected)
+
+
+def test_get_significance_lhaaso_finite_for_very_large_ts():
+    llratio = np.array([[1e4, 1e5]])
+    sig = tsm.get_significance_lhaaso(llratio, mask=np.ones((1, 2), dtype=bool))
+    assert np.all(np.isfinite(np.ma.getdata(sig)))
+
+
+def test_get_significance_lhaaso_masks_outside_pixels():
+    llratio = np.array([[4.0, 9.0], [16.0, 25.0]])
+    mask = np.array([[True, False], [True, True]])
+
+    sig = tsm.get_significance_lhaaso(llratio, mask=mask)
+
+    np.testing.assert_array_equal(np.ma.getmaskarray(sig), ~mask)
+
+
+def test_get_significance_lhaaso_monotonic_in_ts():
+    ts = np.linspace(0.0, 3000.0, 301)[None, :]
+    sig = np.ma.getdata(
+        tsm.get_significance_lhaaso(ts, mask=np.ones_like(ts, dtype=bool))
+    )
+    assert np.all(np.diff(sig.ravel()) >= -1.0)  # bounded jumps at regime boundaries
+    assert sig.ravel()[-1] > sig.ravel()[0]
 
 
 # --------------------------------------------------------------------------- #

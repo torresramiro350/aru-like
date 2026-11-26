@@ -56,10 +56,6 @@ def _write_root_maptree(
             f[f"nHit{name}/bkg"].extend({"count": bkg_maps[name]})
 
 
-# TODO: incorporate lhaaso reading/writing maps
-def _write_lhaaso_root_maptre(): ...
-
-
 def _write_hdf5_maptree(
     path: Path,
     data_maps: dict[str, np.ndarray],
@@ -134,72 +130,84 @@ def energy_map(tmp_path, nside):
     return path, skymap
 
 
-class TestLoadMaptreeRoot:
-    def test_metadata(self, root_maptree, nside):
-        path, _, _ = root_maptree
-        meta = load_maptree_metadata(path)
-        assert meta.nside == nside
-        assert meta.startmjd == pytest.approx(59000.0)
-        assert meta.stopmjd == pytest.approx(59001.0)
-        assert meta.ntransits == pytest.approx(1.0)
-        assert meta.analysis_bins == ["01"]
-
-    def test_data_with_padded_bin_id(self, root_maptree):
-        path, data, bkg = root_maptree
-        data_map, bkg_map = load_maptree_data(path, "1")
-        np.testing.assert_array_equal(data_map, data)
-        np.testing.assert_array_equal(bkg_map, bkg)
-
-    def test_data_falls_back_to_unpadded_bin_name(self, tmp_path, nside):
-        # File stores the raw bin name "5" (not zero-padded "05"); "5".zfill(2)
-        # misses "nHit05" so the loader must fall back to the raw "nHit5" key.
-        npix = hp.nside2npix(nside)
-        data = np.arange(npix, dtype=np.float64)
-        bkg = np.zeros(npix, dtype=np.float64)
-        path = tmp_path / "maptree_unpadded.root"
-        _write_root_maptree(path, ["5"], {"5": data}, {"5": bkg})
-
-        data_map, bkg_map = load_maptree_data(path, "5")
-        np.testing.assert_array_equal(data_map, data)
-        np.testing.assert_array_equal(bkg_map, bkg)
+# --------------------------------------------------------------------------- #
+# ROOT maptree
+# --------------------------------------------------------------------------- #
 
 
-class TestLoadMaptreeHdf5:
-    def test_metadata(self, hdf5_maptree, nside):
-        path, _, _ = hdf5_maptree
-        meta = load_maphd5_metadata(path)
-        assert meta.analysis_bins == ["01"]
-        assert meta.nside == nside
-        assert meta.startmjd == pytest.approx(59000.0)
-        assert meta.stopmjd == pytest.approx(59001.0)
-        assert meta.ntransits == pytest.approx(1.0)
-
-    def test_data(self, hdf5_maptree):
-        path, data, bkg = hdf5_maptree
-        data_map, bkg_map = load_maphd5_data(path, "01")
-        np.testing.assert_array_equal(data_map, data)
-        np.testing.assert_array_equal(bkg_map, bkg)
+def test_load_maptree_metadata_root(root_maptree, nside):
+    path, _, _ = root_maptree
+    meta = load_maptree_metadata(path)
+    assert meta.nside == nside
+    assert meta.startmjd == pytest.approx(59000.0)
+    assert meta.stopmjd == pytest.approx(59001.0)
+    assert meta.ntransits == pytest.approx(1.0)
+    assert meta.analysis_bins == ["01"]
 
 
-class TestLoadEnergyMap:
-    def test_metadata_and_data(self, energy_map, nside):
-        path, skymap = energy_map
-        meta, data_map = load_energy_map(path)
-        assert meta["nside"] == nside
-        assert meta["startmjd"] == pytest.approx(59000.0)
-        assert meta["stopmjd"] == pytest.approx(59001.0)
-        assert meta["ntransits"] == pytest.approx(1.0)
-        assert meta["energy_min"] == pytest.approx(1.0)
-        assert meta["energy_max"] == pytest.approx(10.0)
-        np.testing.assert_array_equal(data_map, skymap)
+def test_load_maptree_data_with_padded_bin_id(root_maptree):
+    path, data, bkg = root_maptree
+    data_map, bkg_map = load_maptree_data(path, "1")
+    np.testing.assert_array_equal(data_map, data)
+    np.testing.assert_array_equal(bkg_map, bkg)
 
 
-class TestLoadExposureMap:
-    def test_returns_written_values(self, tmp_path, nside):
-        npix = hp.nside2npix(nside)
-        skymap = np.arange(npix, dtype=np.float64)
-        path = tmp_path / "exposure.fits.gz"
-        hp.write_map(path, skymap, overwrite=True, dtype=np.float64)
+def test_load_maptree_data_falls_back_to_unpadded_bin_name(tmp_path, nside):
+    # File stores the raw bin name "5" (not zero-padded "05"); "5".zfill(2)
+    # misses "nHit05" so the loader must fall back to the raw "nHit5" key.
+    npix = hp.nside2npix(nside)
+    data = np.arange(npix, dtype=np.float64)
+    bkg = np.zeros(npix, dtype=np.float64)
+    path = tmp_path / "maptree_unpadded.root"
+    _write_root_maptree(path, ["5"], {"5": data}, {"5": bkg})
 
-        result = load_exposure_map(path)
-        np.testing.assert_array_equal(result, skymap)
+    data_map, bkg_map = load_maptree_data(path, "5")
+    np.testing.assert_array_equal(data_map, data)
+    np.testing.assert_array_equal(bkg_map, bkg)
+
+
+# --------------------------------------------------------------------------- #
+# HDF5 maptree
+# --------------------------------------------------------------------------- #
+
+
+def test_load_maphd5_metadata(hdf5_maptree, nside):
+    path, _, _ = hdf5_maptree
+    meta = load_maphd5_metadata(path)
+    assert meta.analysis_bins == ["01"]
+    assert meta.nside == nside
+    assert meta.startmjd == pytest.approx(59000.0)
+    assert meta.stopmjd == pytest.approx(59001.0)
+    assert meta.ntransits == pytest.approx(1.0)
+
+
+def test_load_maphd5_data(hdf5_maptree):
+    path, data, bkg = hdf5_maptree
+    data_map, bkg_map = load_maphd5_data(path, "01")
+    np.testing.assert_array_equal(data_map, data)
+    np.testing.assert_array_equal(bkg_map, bkg)
+
+
+# --------------------------------------------------------------------------- #
+# Energy / exposure FITS maps
+# --------------------------------------------------------------------------- #
+
+
+def test_load_energy_map_metadata_and_data(energy_map, nside):
+    path, skymap = energy_map
+    meta, data_map = load_energy_map(path)
+    assert meta["nside"] == nside
+    assert meta["startmjd"] == pytest.approx(59000.0)
+    assert meta["stopmjd"] == pytest.approx(59001.0)
+    assert meta["ntransits"] == pytest.approx(1.0)
+    assert meta["energy_min"] == pytest.approx(1.0)
+    assert meta["energy_max"] == pytest.approx(10.0)
+    np.testing.assert_array_equal(data_map, skymap)
+
+
+def test_load_exposure_map_returns_written_values(tmp_path, nside):
+    skymap = np.arange(hp.nside2npix(nside), dtype=np.float64)
+    path = tmp_path / "exposure.fits.gz"
+    hp.write_map(path, skymap, overwrite=True, dtype=np.float64)
+
+    np.testing.assert_array_equal(load_exposure_map(path), skymap)

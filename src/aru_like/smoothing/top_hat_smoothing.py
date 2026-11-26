@@ -113,7 +113,9 @@ def erosion_h2d(mask: ndarrbool, roi_radius: float, pix_size: float) -> ndarrboo
 
     The result marks the region where the top-hat kernel lies entirely
     inside the raw FOV. This ensures that the unnormalized sum returned
-    by `smooth_h2d` did not suffer from edge truncation.
+    by `smooth_h2d` did not suffer from edge truncation. Like `smooth_h2d`,
+    the RA axis (axis 0) is treated as periodic, so only real FOV edges
+    are eroded, never the RA = 0/360 seam.
 
     :param mask: 2-D boolean array, True means "inside the FOV".
     :param roi_radius: angular radius of the smoothing kernel.
@@ -129,6 +131,8 @@ def erosion_h2d(mask: ndarrbool, roi_radius: float, pix_size: float) -> ndarrboo
     yy, xx = np.ogrid[-radius : radius + 1, -radius : radius + 1]
     structuring_element = yy * yy + xx * xx <= radius * radius
 
-    mask_smoothed = binary_erosion(mask, structure=structuring_element, border_value=0)
+    # Wrap the RA axis (axis 0) to match smooth_h2d; Dec edges stay hard borders.
+    padded = np.pad(mask, ((radius, radius), (0, 0)), mode="wrap")
+    eroded = binary_erosion(padded, structure=structuring_element, border_value=0)
 
-    return mask_smoothed
+    return eroded[radius:-radius]

@@ -13,8 +13,8 @@ file is required on disk and the tests run fast and hermetically.
 
 from __future__ import annotations
 
-import importlib
-import sys
+import contextlib
+from types import SimpleNamespace
 from pathlib import Path
 
 import boost_histogram as bh
@@ -22,17 +22,7 @@ import healpy as hp
 import numpy as np
 import pytest
 
-# --------------------------------------------------------------------------- #
-# Make the package importable when tests are run from ``src/aru_like/tests/``
-# without the package being pip-installed.  See test_save_smoothed_map.py for
-# the same shim and layout assumptions.
-# --------------------------------------------------------------------------- #
-REPO_ROOT = Path(__file__).resolve().parents[3]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-
-response = importlib.import_module("aru_like.response.response")
-
+import aru_like.response.response as response
 
 # --------------------------------------------------------------------------- #
 # Constants
@@ -58,25 +48,15 @@ def _uniform_hist(counts, lo=0.0, hi=1.0):
     return hist
 
 
-class _FakeBranch:
+def _fake_branch(arr):
     """Mimics the ``uproot`` branch API for ``.array(library="np")``."""
-
-    def __init__(self, arr):
-        self._arr = np.asarray(arr)
-
-    def array(self, library="np"):
-        assert library == "np"
-        return self._arr
+    arr = np.asarray(arr)
+    return SimpleNamespace(array=lambda library="np": arr)
 
 
-class _FakeHistBranch:
+def _fake_hist_branch(hist):
     """Mimics a TH1 branch exposing ``.to_boost()``."""
-
-    def __init__(self, hist):
-        self._hist = hist
-
-    def to_boost(self):
-        return self._hist
+    return SimpleNamespace(to_boost=lambda: hist)
 
 
 def _psf_key(bin_id: str, dec_bin: int, numeric_ids: bool) -> str:
@@ -93,22 +73,15 @@ def _fake_upopen(analysis_bins, lower_edges, upper_edges, hist_lookup, numeric_i
     is all the production code touches.
     """
     data = {}
-    data["AnalysisBins/id" if numeric_ids else "AnalysisBins/name"] = _FakeBranch(
+    data["AnalysisBins/id" if numeric_ids else "AnalysisBins/name"] = _fake_branch(
         analysis_bins
     )
-    data["DecBins/lowerEdge"] = _FakeBranch(lower_edges)
-    data["DecBins/upperEdge"] = _FakeBranch(upper_edges)
+    data["DecBins/lowerEdge"] = _fake_branch(lower_edges)
+    data["DecBins/upperEdge"] = _fake_branch(upper_edges)
     for key, hist in hist_lookup.items():
-        data[key] = _FakeHistBranch(hist)
+        data[key] = _fake_hist_branch(hist)
 
-    class _CM:
-        def __enter__(self_inner):
-            return data
-
-        def __exit__(self_inner, *exc):
-            return False
-
-    return _CM()
+    return contextlib.nullcontext(data)
 
 
 @pytest.fixture

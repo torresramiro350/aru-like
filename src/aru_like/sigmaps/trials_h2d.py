@@ -31,8 +31,7 @@ from photutils.utils.exceptions import NoDetectionsWarning
 from aru_like.typing.types_catalog import LHAASOPSFContainer
 
 from ..logging import get_logger
-from ..typing import ExpCountsMaptreeContainer, MaptreeContainer, ndarrf64, ndarri64
-from .segmented_search import blind_search_on_h2d
+from ..processing import get_exp_counts_h2d
 from ..smoothing.top_hat_smoothing import erosion_h2d, smooth_h2d
 from ..typing import (
     ExpCountsMaptreeContainer,
@@ -40,7 +39,9 @@ from ..typing import (
     MaptreeContainer,
     ndarrbool,
     ndarrf64,
+    ndarri64,
 )
+from .segmented_search import blind_search_on_h2d
 from .ts_and_sig_maps import compute_null_alt_lhaaso, get_significance_lhaaso, save_th2d
 
 logger = get_logger(__name__)
@@ -75,31 +76,6 @@ def build_analysis_mask_h2d(
     max_radius = max(float(r) for r in psf_radii.values())
     analysis_mask = erosion_h2d(fov_mask, max_radius, pix_size)
     return analysis_mask
-
-
-def get_exp_counts_h2d(
-    ltdata: ndarrf64, ltbkg: ndarrf64, stbkg: ndarrf64, mask: ndarrbool
-) -> ndarrf64:
-    """Expected short-term counts for one bin of a 2-D histogram.
-
-    2-D equivalent of :func:`~aru_like.processing.get_exp_counts_map`:
-    ``exp = ltdata * stbkg / ltbkg``.
-
-    :param ltdata: long-term observed counts, shape ``(n_ra, n_dec)``.
-    :param ltbkg: long-term background counts, same shape.
-    :param stbkg: short-term background counts, same shape.
-    :param mask: valid-pixel mask, ``True`` = inside the FOV.
-    :return: float64 expected-counts map..
-    """
-    ld = np.ma.masked_array(ltdata, mask=~mask)
-    lb = np.ma.masked_array(ltbkg, mask=~mask)
-    sb = np.ma.masked_array(stbkg, mask=~mask)
-    scale = np.ma.zeros_like(ld, dtype=float)
-    np.divide(sb, lb, out=scale, where=mask)
-    exp = np.ma.zeros_like(ld, dtype=float)
-    exp[mask] = ld[mask] * scale[mask]
-
-    return exp.data
 
 
 def build_exp_counts_h2d(
@@ -385,6 +361,7 @@ SEARCH_THRESHOLD_SIGMA: float = 3.0
 #: are counted (segments whose peak is >= threshold).
 FINDER_COUNT_THRESHOLDS: tuple = (3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0)
 
+
 def make_h2d_wcs(metadata: LHAASOMetadataContainer) -> WCS:
     """Build the CAR WCS of a 2-D (Dec x RA) map image.
 
@@ -418,7 +395,7 @@ def search_sources_h2d(
     band_edges: ndarrf64,
     src_pix_radii: list[int],
     threshold: float = SEARCH_THRESHOLD_SIGMA,
-) -> tuple[ndarri64, ndarri64, ndarrf64, ndarrf64]:
+) -> tuple[ndarri64, ndarri64, ndarrf64, ndarrf64, ndarri64, ndarri64]:
     """Run the 2-D source finder on one trial map for several radii.
 
     For every radius, :func:`blind_search_on_h2d` is run once at the seed
@@ -434,13 +411,15 @@ def search_sources_h2d(
     :param src_pix_radii: source radii [pixels]; minimum segment area is
         ``ceil(pi * r**2)``.
     :param threshold: seed threshold [sigma].
-    :return: ``(n_det, n_det_dec, peak, peak_dec)`` with shapes
-        ``(n_rad,)``, ``(n_rad, n_bands)``, ``(n_rad,)`` and
-        ``(n_rad, n_bands)``: number of segments and peak significance of
-        the brightest segment (``NaN`` when there is none).
-        plus ``n_det_thr`` ``(n_rad, n_thr)`` and ``n_det_thr_dec``
-        ``(n_rad, n_thr, n_bands)``: segments whose peak is at least each
-        of :data:`FINDER_COUNT_THRESHOLDS`.
+    :return: ``(n_det, n_det_dec, peak, peak_dec, n_det_thr, n_det_thr_dec)``:
+
+        * ``n_det`` ``(n_rad,)`` and ``n_det_dec`` ``(n_rad, n_bands)``:
+          number of segments, all-sky and per band.
+        * ``peak`` ``(n_rad,)`` and ``peak_dec`` ``(n_rad, n_bands)``: peak
+          significance of the brightest segment (``NaN`` when there is none).
+        * ``n_det_thr`` ``(n_rad, n_thr)`` and ``n_det_thr_dec``
+          ``(n_rad, n_thr, n_bands)``: segments whose peak is at least each
+          of :data:`FINDER_COUNT_THRESHOLDS`.
     """
     n_rad = len(src_pix_radii)
     n_bands = len(band_edges) - 1
@@ -491,9 +470,7 @@ def read_source_radii(table: Table) -> ndarri64:
     :raises KeyError: if the table has no source-finder results.
     """
     n_rad = int(table.meta["NSRCRAD"])
-    return np.array(
-        [table.meta[f"SRCRAD{j}"] for j in range(n_rad)], dtype=np.int64
-    )
+    return np.array([table.meta[f"SRCRAD{j}"] for j in range(n_rad)], dtype=np.int64)
 
 
 def read_finder_thresholds(table: Table) -> ndarrf64:
@@ -504,10 +481,7 @@ def read_finder_thresholds(table: Table) -> ndarrf64:
     :raises KeyError: if the table has no thresholded counts.
     """
     n_thr = int(table.meta["NFTHR"])
-    return np.array(
-        [table.meta[f"FTHR{k}"] for k in range(n_thr)], dtype=np.float64
-    )
-
+    return np.array([table.meta[f"FTHR{k}"] for k in range(n_thr)], dtype=np.float64)
 
 
 def _save_trial_maps_h2d(
@@ -659,14 +633,11 @@ def run_aru_trials_h2d(
         n_det_dec = np.zeros((n_trials, n_rad, n_bands), dtype=np.int64)
         n_fthr = len(FINDER_COUNT_THRESHOLDS)
         n_det_thr = np.zeros((n_trials, n_rad, n_fthr), dtype=np.int64)
-        n_det_thr_dec = np.zeros(
-            (n_trials, n_rad, n_fthr, n_bands), dtype=np.int64
-        )
+        n_det_thr_dec = np.zeros((n_trials, n_rad, n_fthr, n_bands), dtype=np.int64)
         det_max = np.full((n_trials, n_rad), np.nan)
         det_max_dec = np.full((n_trials, n_rad, n_bands), np.nan)
         logger.info(
-            f"Source finder: seed {SEARCH_THRESHOLD_SIGMA:g} sigma, "
-            f"radii {radii} pixels"
+            f"Source finder: seed {SEARCH_THRESHOLD_SIGMA:g} sigma, radii {radii} pixels"
         )
     # Smooth the null once: fixed TS reference for all trials.
     exp_maptree_smoothed = smooth_maptree_h2d(
