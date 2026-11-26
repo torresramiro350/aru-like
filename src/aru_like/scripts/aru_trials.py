@@ -74,7 +74,11 @@ from aru_like.sigmaps import (
     run_aru_trials_h2d,
 )
 from aru_like.sigmaps.far_figures import plot_far_curve
-from aru_like.sigmaps.trials_h2d import BKG_EROSION_DEG
+from aru_like.sigmaps.trials_h2d import (
+    BKG_EROSION_DEG,
+    SEARCH_THRESHOLD_SIGMA,
+    read_source_radii,
+)
 from aru_like.typing.types_catalog import (
     ExpCountsMaptreeContainer,
     LHAASOMetadataContainer,
@@ -492,10 +496,24 @@ def _run_lhaaso(args: argparse.Namespace) -> None:
         source_injected_exp_maptree=inj_tree,
         dec_band_width=args.dec_band_width,
         dec_edge_margin=args.dec_edge_margin,
+        src_pix_radii=args.src_pix_radii,
         seed=args.seed,
         disable_progress=False,
         outdir_trial_maps=args.outdir if args.save_maps else None,
     )
+
+    if args.src_pix_radii:
+        det = np.asarray(per_trial["det_max_sigma"], dtype=np.float64)
+        det = np.where(np.isnan(det), -np.inf, det)  # NaN = no segment
+        for j, radius in enumerate(read_source_radii(per_trial)):
+            frac = ", ".join(
+                f"P(peak>={t:g})={np.mean(det[:, j] >= t):.3e}"
+                for t in (4.0, 5.0)
+            )
+            logger.info(
+                f"Source finder r={radius} pix: mean segments per map="
+                f"{per_trial['n_det'][:, j].mean():.1f}, {frac}"
+            )
 
     _write_and_plot_trials(
         per_trial,
@@ -666,6 +684,16 @@ def _build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="Seed of the random generator (reproducible trials).",
+    )
+    lhaaso_parser.add_argument(
+        "--src-radii",
+        dest="src_pix_radii",
+        type=int,
+        nargs="+",
+        default=None,
+        help="Run the 2-D source finder (seed threshold "
+        f"{SEARCH_THRESHOLD_SIGMA:g} sigma) on every trial map, once per "
+        "source radius [pixels]; disabled if omitted.",
     )
     lhaaso_parser.set_defaults(handler=_run_lhaaso)
 

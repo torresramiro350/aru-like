@@ -22,6 +22,11 @@ from .trials_h2d import (
     run_aru_trials_h2d,
     smooth_maptree_h2d,
     ts_and_sig_from_h2d,
+    make_h2d_wcs,
+    search_sources_h2d,
+    read_source_radii,
+    read_finder_thresholds,
+    SEARCH_THRESHOLD_SIGMA,
 )
 from .ts_and_sig_maps import (
     display_sig_dist,
@@ -81,4 +86,9 @@ __all__ = [
     "get_dec_band_columns",
     "get_dec_band_edges",
     "read_dec_band_edges",
+    "make_h2d_wcs",
+    "search_sources_h2d",
+    "read_source_radii",
+    "read_finder_thresholds",
+    "SEARCH_THRESHOLD_SIGMA",
 ]
