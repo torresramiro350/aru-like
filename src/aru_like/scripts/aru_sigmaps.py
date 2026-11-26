@@ -19,17 +19,22 @@ from aru_like.maptrees import load_exposure_map
 from aru_like.processing import get_exp_counts_map_from_exposure
 from aru_like.sigmaps import (
     display_sig_dist,
+    display_sig_h2d,
     display_sig_map,
     display_ts_dist,
+    display_ts_h2d,
     display_ts_map,
     get_loglike_map,
+    get_significance_lhaaso,
     get_significance_map,
+    get_ts_lhaaso,
     get_ts_map,
     get_ts_map_fava,
     save_skymap,
+    save_th2d,
 )
 from aru_like.smoothing import read_smoothed_map
-from aru_like.smoothing.save_smoothed_map import read_smoothed_map_energy
+from aru_like.smoothing.iomaps import read_smoothed_lhaaso_map, read_smoothed_map_energy
 
 setup_logging()
 logger = get_logger(__name__)
@@ -206,6 +211,120 @@ def _estimate_ts_and_significance_from_energy_map(args: argparse.Namespace) -> N
     logger.info("Done")
 
 
+def _estimate_ts_and_significance_from_lhaaso_maptree(args: argparse.Namespace) -> None:
+    """
+    ARU pipeline to estimate TS and signifance maps with fHit definition
+
+    :param args: Options for short, long-term maptrees along with the low and high
+    high_fhit_bins
+    """
+    from scipy.stats import chi2
+
+    low_fhit_bins = args.low_bins
+    high_fhit_bins = args.high_bins
+
+    logger.info(f"fHit bins: {low_fhit_bins + high_fhit_bins}")
+
+    args.outdir.mkdir(parents=True, exist_ok=True)
+
+    logger.info("Reading the short term maptree data")
+    short_term_metadata, short_term_maptree = read_smoothed_lhaaso_map(
+        args.input_smoothed_map_short_term
+    )
+    logger.info("Reading the long term maptree data")
+    _, long_term_maptree = read_smoothed_lhaaso_map(args.input_smoothed_map_long_term)
+    bkg_mask = short_term_metadata.mask
+
+    ts_map_all = get_ts_lhaaso(
+        short_term_maptree=short_term_maptree,
+        long_term_maptree=long_term_maptree,
+        low_bins=low_fhit_bins,
+        high_bins=high_fhit_bins,
+        mask=bkg_mask,
+    )
+
+    finite_ts = ts_map_all.compressed()
+    dof_eff, _, _ = chi2.fit(finite_ts, floc=0, fscale=1)
+
+    tsmap_name = args.input_smoothed_map_short_term.stem.replace("_smoothed", "")
+
+    save_th2d(
+        args.outdir / f"ts_skymap_{tsmap_name}_all_bins.fits.gz",
+        ts_map_all,
+        ra_min=short_term_metadata.ra_range[0],
+        ra_max=short_term_metadata.ra_range[1],
+        ra_step=short_term_metadata.ra_width,
+        dec_min=short_term_metadata.dec_range[0],
+        dec_max=short_term_metadata.dec_range[1],
+        dec_step=short_term_metadata.dec_width,
+        start_mjd=short_term_metadata.startmjd,
+        stop_mjd=short_term_metadata.stopmjd,
+        transits=short_term_metadata.ntransits,
+        overwrite=True,
+        hist_type="TS",
+        bunit="TS",
+    )
+
+    expected_dof = len(low_fhit_bins + 1)
+    logger.info("Evaluating the significance map")
+    sigmap_all = get_significance_lhaaso(
+        ts_map_all,mask=bkg_mask, ndof_eff=expected_dof
+    )
+
+    save_th2d(
+        args.outdir / f"sigmap_skymap_{tsmap_name}_all_bins.fits.gz",
+        sigmap_all,
+        ra_min=short_term_metadata.ra_range[0],
+        ra_max=short_term_metadata.ra_range[1],
+        ra_step=short_term_metadata.ra_width,
+        dec_min=short_term_metadata.dec_range[0],
+        dec_max=short_term_metadata.dec_range[1],
+        dec_step=short_term_metadata.dec_width,
+        start_mjd=short_term_metadata.startmjd,
+        stop_mjd=short_term_metadata.stopmjd,
+        transits=short_term_metadata.ntransits,
+        overwrite=True,
+        hist_type="TS",
+        bunit="TS",
+    )
+
+    if args.generate_figures:
+        logger.info("Generating distributions")
+        display_ts_dist(
+            ts_map_all,
+            args.outdir,
+            tsmap_name,
+            dof=round(dof_eff),
+            fit_chi2=True,
+            is_h2D=True,
+        )
+        display_sig_dist(sigmap_all, args.outdir, tsmap_name, is_h2D=True)
+
+        logger.info("Plotting the TS map")
+        display_ts_h2d(
+            ts_map=ts_map_all,
+            outname=f"ts_skymap_{tsmap_name}_all_bins",
+            outdir=args.outdir,
+            start_time=short_term_metadata.startmjd,
+            stop_time=short_term_metadata.stopmjd,
+            vmin=0,
+            vmax=25.0,
+        )
+
+        logger.info("Plotting the significance map")
+        display_sig_h2d(
+            sig_map=sigmap_all,
+            outname=f"sigmap_skymap_{tsmap_name}_all_bins",
+            outdir=args.outdir,
+            start_time=short_term_metadata.startmjd,
+            stop_time=short_term_metadata.stopmjd,
+            vmin=0,
+            vmax=5.0,
+        )
+
+    logger.info("Done")
+
+
 def main() -> None:
     """
     CLI entry point (``arumap``): parses ``fhit-maps``/``energy-maps`` subcommands
@@ -292,8 +411,39 @@ def main() -> None:
         "--exposure-map", type=Path, help="Exposure map to estimate expected counts map"
     )
 
+    # Use lhaaso maps
+    lhaaso_parser = subparsers.add_parser(
+        "lhaaso-maps",
+        help="Use LHAASO layout",
+        parents=[global_parser],
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    lhaaso_parser.add_argument(
+        "input_smoothed_map_short_term", type=Path, help="Path to short term smoothed map"
+    )
+    lhaaso_parser.add_argument(
+        "input_smoothed_map_long_term", type=Path, help="Path to long term smoothed map"
+    )
+    lhaaso_parser.add_argument(
+        "--low-bins",
+        dest="low_bins",
+        type=str,
+        nargs="+",
+        required=True,
+        help="Low fHit bins",
+    )
+    lhaaso_parser.add_argument(
+        "--high-bins",
+        dest="high_bins",
+        type=str,
+        nargs="+",
+        required=True,
+        help="High fHit bins",
+    )
+
     fhit_parser.set_defaults(handler=_estimate_ts_and_significance_from_fhit_maptree)
     energy_parser.set_defaults(handler=_estimate_ts_and_significance_from_energy_map)
+    lhaaso_parser.set_defaults(handler=_estimate_ts_and_significance_from_lhaaso_maptree)
     args = parser.parse_args()
     args.handler(args)
 
