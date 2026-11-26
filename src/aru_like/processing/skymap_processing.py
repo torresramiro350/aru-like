@@ -106,3 +106,31 @@ def get_exp_counts_map_from_exposure(
     expcount = np.full_like(ltdata, fill_value=hp.UNSEEN)
     expcount[~mask] = ltdata[~mask] * exposure_ratio_map[~mask]
     return expcount
+
+
+def get_exp_counts_h2d(
+    ltdata: ndarrf64, ltbkg: ndarrf64, stbkg: ndarrf64, mask: ndarrbool
+) -> ndarrf64:
+    """Expected short-term counts for one bin of a 2-D (LHAASO) histogram.
+
+    2-D equivalent of :func:`get_exp_counts_map`:
+    ``exp = ltdata * stbkg / ltbkg``.
+
+    Pixels outside *mask*, and pixels without long-term background
+    (``ltbkg <= 0`` or non-finite, i.e. no exposure), get ``0.0`` expected
+    counts.
+
+    :param ltdata: long-term observed counts, shape ``(n_ra, n_dec)``.
+    :param ltbkg: long-term background counts, same shape.
+    :param stbkg: short-term background counts, same shape.
+    :param mask: valid-pixel mask, ``True`` = inside the FOV.
+    :return: float64 expected-counts map.
+    """
+    ltdata = np.ma.getdata(ltdata)
+    ltbkg = np.ma.getdata(ltbkg)
+    stbkg = np.ma.getdata(stbkg)
+
+    valid = mask & np.isfinite(ltbkg) & (ltbkg > 0)
+    exp = np.zeros(np.shape(ltdata), dtype=np.float64)
+    exp[valid] = ltdata[valid] * stbkg[valid] / ltbkg[valid]
+    return exp

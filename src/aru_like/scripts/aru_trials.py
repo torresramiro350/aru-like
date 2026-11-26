@@ -507,8 +507,7 @@ def _run_lhaaso(args: argparse.Namespace) -> None:
         det = np.where(np.isnan(det), -np.inf, det)  # NaN = no segment
         for j, radius in enumerate(read_source_radii(per_trial)):
             frac = ", ".join(
-                f"P(peak>={t:g})={np.mean(det[:, j] >= t):.3e}"
-                for t in (4.0, 5.0)
+                f"P(peak>={t:g})={np.mean(det[:, j] >= t):.3e}" for t in (4.0, 5.0)
             )
             logger.info(
                 f"Source finder r={radius} pix: mean segments per map="

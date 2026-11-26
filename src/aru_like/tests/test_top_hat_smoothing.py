@@ -14,29 +14,11 @@ or external data is required.
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import healpy as hp
 import numpy as np
 import pytest
 
-# --------------------------------------------------------------------------- #
-# Make the package importable when tests are run from ``src/aru_like/tests/``
-# without the package being pip-installed.
-#
-# Layout assumption (src-layout):
-#     <repo>/src/aru_like/tests/test_smooth_map.py
-#     parents[0] = tests/
-#     parents[1] = aru_like/
-#     parents[2] = src/
-#     parents[3] = <repo>/          <-- the directory to add to sys.path
-# --------------------------------------------------------------------------- #
-REPO_ROOT = Path(__file__).resolve().parents[3]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-
-from aru_like.smoothing import smooth_map  # noqa: E402
+from aru_like.smoothing import erosion_h2d, smooth_h2d, smooth_map
 
 # --------------------------------------------------------------------------- #
 # Constants
@@ -135,3 +117,97 @@ def test_dec_dependent_radius_array(nside, in_fov, empty_skymap):
     assert result.shape == empty_skymap.shape
     assert np.all(result[in_fov] > 0.0)
     assert np.all(result[~in_fov] == hp.UNSEEN)
+
+
+# --------------------------------------------------------------------------- #
+# smooth_h2d / erosion_h2d  (LHAASO 2-D grids, axis 0 = RA, axis 1 = Dec)
+# --------------------------------------------------------------------------- #
+
+H2D_SHAPE = (36, 10)
+
+
+@pytest.fixture
+def full_ra_mask():
+    """Full RA ring; Dec columns 0 and 9 outside the FOV."""
+    mask = np.ones(H2D_SHAPE, dtype=bool)
+    mask[:, [0, -1]] = False
+    return mask
+
+
+def test_smooth_h2d_delta_spreads_into_disc_and_preserves_sum(full_ra_mask):
+    skymap = np.zeros(H2D_SHAPE)
+    skymap[18, 5] = 1.0
+
+    smoothed = smooth_h2d(skymap, roi_radius=2.0, pix_size=1.0, mask=full_ra_mask)
+
+    # The unnormalised top-hat of radius 2 px covers 13 pixels.
+    assert np.nansum(smoothed) == pytest.approx(13.0)
+    assert smoothed[18, 5] == 1.0
+    assert smoothed[20, 5] == 1.0
+    assert smoothed[21, 5] == 0.0
+
+
+def test_smooth_h2d_wraps_ra_axis(full_ra_mask):
+    skymap = np.zeros(H2D_SHAPE)
+    skymap[0, 5] = 1.0
+
+    smoothed = smooth_h2d(skymap, roi_radius=2.0, pix_size=1.0, mask=full_ra_mask)
+
+    assert smoothed[-1, 5] == 1.0
+    assert smoothed[-2, 5] == 1.0
+    assert np.nansum(smoothed) == pytest.approx(13.0)
+
+
+def test_smooth_h2d_outside_mask_is_nan_and_excluded_from_sums(full_ra_mask):
+    skymap = np.ones(H2D_SHAPE)
+
+    smoothed = smooth_h2d(skymap, roi_radius=1.0, pix_size=1.0, mask=full_ra_mask)
+
+    assert np.all(np.isnan(smoothed[~full_ra_mask]))
+    # Column 1 borders the masked column 0, so its 5-pixel disc loses one pixel.
+    assert smoothed[10, 1] == pytest.approx(4.0)
+    assert smoothed[10, 5] == pytest.approx(5.0)
+
+
+def test_smooth_h2d_zero_pixel_radius_returns_copy(full_ra_mask):
+    skymap = np.arange(np.prod(H2D_SHAPE), dtype=np.float64).reshape(H2D_SHAPE)
+
+    smoothed = smooth_h2d(skymap, roi_radius=0.0, pix_size=1.0, mask=full_ra_mask)
+
+    np.testing.assert_array_equal(smoothed, skymap)
+    assert smoothed is not skymap
+
+
+def test_erosion_h2d_erodes_dec_edges(full_ra_mask):
+    eroded = erosion_h2d(full_ra_mask, roi_radius=2.0, pix_size=1.0)
+
+    assert not eroded[:, 1:3].any()
+    assert not eroded[:, -3:-1].any()
+    assert eroded[:, 3:-3].all()
+
+
+def test_erosion_h2d_wraps_ra_axis(full_ra_mask):
+    """RA is periodic (``smooth_h2d`` wraps it), so a full RA ring has no RA edge."""
+    eroded = erosion_h2d(full_ra_mask, roi_radius=2.0, pix_size=1.0)
+
+    assert eroded[[0, 1, -2, -1], 5].all()
+
+
+def test_erosion_h2d_erodes_across_ra_wrap():
+    """A hole at RA index 0 must erode pixels at the far end of the RA axis."""
+    mask = np.ones(H2D_SHAPE, dtype=bool)
+    mask[0, :] = False
+
+    eroded = erosion_h2d(mask, roi_radius=1.0, pix_size=1.0)
+
+    assert not eroded[-1, 5]
+    assert not eroded[1, 5]
+    assert eroded[2, 5]
+    assert eroded[-2, 5]
+
+
+def test_erosion_h2d_zero_pixel_radius_returns_copy(full_ra_mask):
+    eroded = erosion_h2d(full_ra_mask, roi_radius=0.0, pix_size=1.0)
+
+    np.testing.assert_array_equal(eroded, full_ra_mask)
+    assert eroded is not full_ra_mask
