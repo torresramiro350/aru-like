@@ -21,7 +21,7 @@ Analysis (FAVA). See the [1FAV](https://iopscience.iop.org/article/10.1088/0004-
 and [2FAV](https://iopscience.iop.org/article/10.3847/1538-4357/aa8092) catalog papers.
 
 [![codecov](https://codecov.io/gh/torresramiro350/aru-like/graph/badge.svg?token=OEQHWAIOPI)](https://codecov.io/gh/torresramiro350/aru-like)
-![CI](https://github.com/LHAASO-SJTU/aru-like/actions/workflows/ci.yml/badge.svg)
+[![CI](https://github.com/torresramiro350/aru-like/actions/workflows/ci.yml/badge.svg)](https://github.com/torresramiro350/aru-like/actions/workflows/ci.yml)
 
 ## Goal
 
@@ -53,7 +53,8 @@ Below is a simple breakdown of the overall project approach:
 ## Environment
 
 > [!NOTE]
-> Eventually this will released, but for now clone the repo and run
+> aru-like is not yet published on PyPI or conda-forge. Install it from source
+> as described below.
 
 Package can be installed with [pixi](https://pixi.prefix.dev/latest/) package manager
 to handle all dependencies and ensure reproducible work environments
@@ -61,7 +62,7 @@ to handle all dependencies and ensure reproducible work environments
 ### Build and install the project
 
 ```bash
-git clone git@github.com:LHAASO-SJTU/aru-like.git
+git clone https://github.com/torresramiro350/aru-like.git
 cd aru-like
 pixi install
 pixi run build
@@ -100,3 +101,30 @@ arumap --help       # compute TS and significance sky maps
 arublind --help     # blind source search on significance maps
 arutrials --help    # Monte Carlo trial generator
 ```
+
+## Citation
+
+If you use aru-like in your work, please cite the paper below
+(also available as [CITATION.cff](CITATION.cff)):
+
+```bibtex
+@article{HernándezCadena:2025jB,
+  author = "Hernández Cadena, Sergio  and  Torres Escobedo, Ramiro  and  Zhou, Hao",
+  title = "{A preliminary All-sky search of Flaring and transient in the TeV gamma-ray sky observed by HAWC}",
+  doi = "10.22323/1.501.0674",
+  journal = "PoS",
+  year = 2025,
+  volume = "ICRC2025",
+  pages = "674"
+}
+```
+
+## License
+
+aru-like is released under the [BSD 3-Clause License](LICENSE).
+
+The compiled extension (`src/top_hat_smooth.cpp`) links against
+[HEALPix C++](https://healpix.sourceforge.io/), which is licensed under
+GPL-2.0-or-later. Binary distributions that include this extension
+(wheels, conda packages, installed builds) are therefore subject to the
+terms of the GPL.

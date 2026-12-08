@@ -68,8 +68,8 @@ def _make_patch_wcs_header(
     hdr["NAXIS2"] = naxis2
     hdr["CTYPE1"] = "RA---CAR"
     hdr["CTYPE2"] = "DEC--CAR"
-    hdr["CRPIX1"] = naxis1 / 2
-    hdr["CRPIX2"] = naxis2 / 2
+    hdr["CRPIX1"] = (naxis1 + 1) / 2
+    hdr["CRPIX2"] = (naxis2 + 1) / 2
     hdr["CDELT1"] = -resolution.to(u.deg).value
     hdr["CDELT2"] = resolution.to(u.deg).value
     hdr["CUNIT1"] = "deg"
@@ -108,8 +108,8 @@ def blind_search_on_array(
     from reproject import reproject_from_healpix
 
     list_of_sources: List[Table] = []
-    width = test_radius / 2
-    height = test_radius / 2
+    # Patches must overlap: nside=8 tile centres are ~7.3 deg apart.
+    width = height = 2 * test_radius
 
     if src_pix_radius == 0:
         min_npix = 1
