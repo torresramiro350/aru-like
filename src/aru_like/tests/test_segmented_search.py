@@ -87,8 +87,8 @@ def test_make_patch_wcs_header_writes_expected_keys():
     assert hdr["COORDSYS"] == "icrs"
     assert hdr["CRVAL1"] == 10.0
     assert hdr["CRVAL2"] == -20.0
-    assert hdr["CRPIX1"] == pytest.approx(50.0)
-    assert hdr["CRPIX2"] == pytest.approx(60.0)
+    assert hdr["CRPIX1"] == pytest.approx(50.5)
+    assert hdr["CRPIX2"] == pytest.approx(60.5)
 
     # Resolution -> degrees; RA axis gets the sign flip.
     assert hdr["CDELT1"] == pytest.approx(-3.0 / 60.0)
@@ -312,3 +312,29 @@ def test_blind_search_end_to_end(tmp_path, single_patch_coords):
     assert result is not None
     assert len(result) >= 1
     assert "sky_centroid.ra" in result.colnames
+
+
+def test_blind_search_on_array_covers_gaps_between_tile_centres():
+    """A source at a corner of an nside=8 tile (the point farthest from every
+    tile centre) is found; with too-small patches it fell between them."""
+    corner = hp.boundaries(8, 300, step=1).T[0]
+    ra0, dec0 = hp.vec2ang(corner, lonlat=True)
+    skymap = _gaussian_peak_skymap(
+        64, float(ra0[0]), float(dec0[0]), amp=20.0, sigma_deg=1.0
+    )
+
+    result = bsm.blind_search_on_array(
+        skymap,
+        src_pix_radius=1,
+        threshold=5.0,
+        test_radius=10 * u.deg,
+        resolution=30 * u.arcmin,
+    )
+
+    assert result is not None
+    sep = hp.rotator.angdist(
+        [result["sky_centroid.ra"][0], result["sky_centroid.dec"][0]],
+        [float(ra0[0]), float(dec0[0])],
+        lonlat=True,
+    )
+    assert np.rad2deg(sep) < 1.0
