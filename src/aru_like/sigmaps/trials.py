@@ -114,7 +114,7 @@ def smooth_maptree(
 
 
 def poisson_sample_data(
-    exp_counts_maptree: ExpCountsMaptreeContainer,
+    exp_counts_maptree: ExpCountsMaptreeContainer, rng: np.random.Generator | None = None
 ) -> ExpCountsMaptreeContainer:
     """Draw a Poisson realization of an expected-counts maptree.
 
@@ -125,15 +125,19 @@ def poisson_sample_data(
     :param exp_counts_maptree: unsmoothed expected-counts maps to fluctuate,
         one per bin.  May be the null hypothesis map (background-only mode) or
         the injection map (injection mode).
+    :param rng: random generator; a fresh ``default_rng()`` if ``None``.
     :return: new maptree of integer Poisson counts; out-of-FOV pixels are
         ``hp.UNSEEN``.
     """
+    if rng is None:
+        rng = np.random.default_rng()
+
     data_maptree: ExpCountsMaptreeContainer = collections.OrderedDict()
     for bin_id, exp in exp_counts_maptree.items():
         sampled = np.full_like(exp, fill_value=hp.UNSEEN)
         in_fov = exp != hp.UNSEEN
         lam = np.clip(exp[in_fov], 0.0, None)
-        sampled[in_fov] = np.random.poisson(lam)
+        sampled[in_fov] = rng.poisson(lam)
         data_maptree[bin_id] = sampled
     return data_maptree
 
@@ -201,6 +205,7 @@ def run_aru_trials(
     source_injected_exp_maptree: ExpCountsMaptreeContainer | None = None,
     disable_progress: bool = False,
     outdir_trial_maps: Path | None = None,
+    seed: int | None = None,
 ) -> Table:
     """Run ``n_trials`` of the ARU pipeline on Poisson-fluctuated maps.
 
@@ -235,6 +240,7 @@ def run_aru_trials(
         ``sigmap_skymap_{trial}_steady_flare.fits.gz`` in injection mode.
         Requires ``header_meta`` to also be set; silently skipped otherwise.
         ``None`` (default) disables map saving.
+    :param seed: seed for the random generator.
     :return: one row per trial with columns ``trial_id`` and ``max_sigma``.
     """
     if n_trials <= 0:
@@ -249,11 +255,12 @@ def run_aru_trials(
         del original_exp_maptree
 
     max_sigmas = np.zeros(n_trials, dtype=np.float64)
+    rng = np.random.default_rng(seed)
 
     # background fluctuations only
     if source_injected_exp_maptree is None:
         for trial in tqdm(range(n_trials), desc="ARU trials"):
-            poisson_sample_maptree = poisson_sample_data(original_exp_maptree)
+            poisson_sample_maptree = poisson_sample_data(original_exp_maptree, rng)
             # NOTE: fluctuated map acts as the alternative hypothesis for bkg
             # fluctuations only
             poisson_sampled_maptree_smoothed = smooth_maptree(
@@ -298,7 +305,9 @@ def run_aru_trials(
 
     else:
         for trial in tqdm(range(n_trials), desc="ARU trials"):
-            fluctuated_with_injections = poisson_sample_data(source_injected_exp_maptree)
+            fluctuated_with_injections = poisson_sample_data(
+                source_injected_exp_maptree, rng
+            )
             fluctuated_with_injections_smoothed = smooth_maptree(
                 fluctuated_with_injections, psf_radii_rad, dec_min_deg, dec_max_deg
             )

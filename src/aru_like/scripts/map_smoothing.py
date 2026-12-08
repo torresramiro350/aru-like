@@ -3,7 +3,11 @@ from pathlib import Path
 
 from aru_like import get_num_threads, set_num_threads
 from aru_like.logging import get_logger, setup_logging
-from aru_like.smoothing import save_smoothed_map, save_smoothed_map_energy
+from aru_like.smoothing import (
+    save_smoothed_map,
+    save_smoothed_map_energy,
+    save_smoothed_map_lhaaso,
+)
 
 setup_logging()
 logger = get_logger(__name__)
@@ -50,6 +54,21 @@ def _smooth_energy_maps(args: argparse.Namespace) -> None:
         declination_range_min=args.declination_range_min,
         declination_range_max=args.declination_range_max,
         outfile_path=args.outdir / f"{args.map_infile.name.split('.')[0]}_smoothed.hd5",
+    )
+
+
+def _smooth_lhaaso_maps(args: argparse.Namespace) -> None:
+
+    generate_outdir(args.outdir)
+
+    set_num_threads(args.nworkers)
+    logger.info(f"Will run smoothing with {get_num_threads()} parallel workers")
+
+    logger.info("Reading maptree and response files")
+    save_smoothed_map_lhaaso(
+        Path(args.maptree_infile),
+        Path(args.response_infile),
+        outfile_path=args.outdir / f"{Path(args.maptree_infile).stem}_smoothed.hd5",
     )
 
 
@@ -125,9 +144,18 @@ def main() -> None:
         required=True,
         help="PSF radius for energy range of map",
     )
+    lhaaso_parser = subparsers.add_parser(
+        "lhaaso-maps",
+        help="Use LHAASO maps either from a ROOT maptree",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+        parents=[global_parser],
+    )
+    lhaaso_parser.add_argument("maptree_infile", type=str, help="Path to daily maptree")
+    lhaaso_parser.add_argument("response_infile", type=str, help="Path to response file")
 
     fhit_parser.set_defaults(handler=_smooth_fhit_maps)
     energy_parser.set_defaults(handler=_smooth_energy_maps)
+    lhaaso_parser.set_defaults(handler=_smooth_lhaaso_maps)
     args = parser.parse_args()
     args.handler(args)
 

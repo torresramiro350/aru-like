@@ -18,3 +18,13 @@ wheels/
 
 # Virtual environments
 .venv
+/docs/api/aru_like.catalogs.rst
+/docs/api/aru_like.color_palette.rst
+/docs/api/aru_like.logging.rst
+/docs/api/aru_like.maptrees.rst
+/docs/api/aru_like.processing.rst
+/docs/api/aru_like.response.rst
+/docs/api/aru_like.rst
+/docs/api/aru_like.sigmaps.rst
+/docs/api/aru_like.smoothing.rst
+/docs/api/aru_like.typing.rst
