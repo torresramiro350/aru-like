@@ -74,6 +74,7 @@ from aru_like.sigmaps import (
     run_aru_trials_h2d,
 )
 from aru_like.sigmaps.far_figures import plot_far_curve
+from aru_like.smoothing.iomaps import _is_lhaaso
 from aru_like.sigmaps.trials_h2d import (
     BKG_EROSION_DEG,
     SEARCH_THRESHOLD_SIGMA,
@@ -93,22 +94,6 @@ logger = get_logger(__name__)
 # ---------------------------------------------------------------------------
 # Input helpers
 # ---------------------------------------------------------------------------
-
-
-def _is_lhaaso(path: Path) -> bool:
-    """Return True if *path* is a ROOT file with LHAASO ``hon_*`` histograms.
-
-    :param path: input map file.
-    :return: ``True`` for the LHAASO 2-D layout, ``False`` otherwise
-        (including unreadable or non-ROOT files).
-    """
-    import uproot as up
-
-    try:
-        with up.open(path, handler=up.MemmapSource) as f:
-            return any(k.startswith("hon_") for k in f.keys())
-    except (FileNotFoundError, OSError, up.DeserializationError):
-        return False
 
 
 def _load_maptree(
@@ -439,6 +424,7 @@ def _run_fhit(args: argparse.Namespace) -> None:
         source_injected_exp_maptree=src_inj_exp_maptree,
         disable_progress=True,
         outdir_trial_maps=args.outdir if args.save_maps else None,
+        seed=args.seed,
     )
 
     _write_and_plot_trials(
@@ -561,6 +547,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     common.add_argument("--n-trials", type=int, default=500)
     common.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Seed of the random generator (reproducible trials).",
+    )
+    common.add_argument(
         "--nworkers",
         type=int,
         default=1,
@@ -677,12 +669,6 @@ def _build_parser() -> argparse.ArgumentParser:
         default=BKG_EROSION_DEG,
         help="Margin removed at each FOV edge before building the "
         "declination bands [deg].",
-    )
-    lhaaso_parser.add_argument(
-        "--seed",
-        type=int,
-        default=None,
-        help="Seed of the random generator (reproducible trials).",
     )
     lhaaso_parser.add_argument(
         "--src-radii",
