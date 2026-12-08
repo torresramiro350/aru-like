@@ -4,13 +4,32 @@ version = "0.1.0"
 description = "A package for search of flaring activity in the TeV gamma-ray sky"
 readme = "README.md"
 requires-python = ">=3.12"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
 authors = [
   { name = "Ramiro Torres-Escobedo", email = "rtorrese@proton.me" },
   { name = "Sergio Hernandez Cadena", email = "skerzot@gmail.com" },
 ]
 dependencies = [
+  "numpy>=2",
+  "scipy",
+  "healpy",
+  "astropy",
+  "h5py",
+  "uproot>=5",
+  "boost-histogram",
+  "photutils>=3",
+  "reproject",
+  "matplotlib",
+  "tqdm",
+  "rich",
+  "pyyaml",
+]
+
+[project.optional-dependencies]
+test = ["pytest", "pytest-cov>=7.1.0,<8"]
+docs = [
   "pydata-sphinx-theme>=0.23.0,<0.24",
-  "pytest-cov>=7.1.0,<8",
   "sphinx-rtd-theme>=3.1.0,<4",
   "breathe>=5.1.0,<6",
 ]
@@ -35,6 +54,10 @@ preview = ["pixi-build"]
 uv = ">=0.12.24, <0.13"
 esbonio = ">=2.1.0, <3"
 pytest = ">=9.1.1, <10"
+pytest-cov = ">=7.1.0, <8"
+pydata-sphinx-theme = ">=0.23.0, <0.24"
+sphinx-rtd-theme = ">=3.1.0, <4"
+breathe = ">=5.1.0, <6"
 
 [tool.pixi.dependencies]
 matplotlib = ">=3.11.2,<4"
@@ -48,6 +71,8 @@ cfitsio = ">=4.6.4,<5"
 pybind11 = ">=3.1.0,<4"
 python = "<3.13"
 hdf5 = ">=2.1.0,<3"
+h5py = "*"
+pyyaml = "*"
 boost-histogram = ">=1.8.1,<2"
 uproot = ">=5.7.7,<6"
 jupyter = ">=1.1.1,<2"
