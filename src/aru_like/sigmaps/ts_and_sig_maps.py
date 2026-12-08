@@ -79,21 +79,20 @@ def get_loglike_lhaaso(
     :return: ``(null_loglike, alt_loglike)`` — per-pixel log-likelihood arrays under
         the null and alternative hypotheses, respectively
     """
-    exp = np.ma.masked_array(expected_obs_map, mask=~mask)
-    obs = np.ma.masked_array(short_term_map, mask=~mask)
-    null_hypothesis = np.ma.zeros_like(obs)
-    alternative_hypothesis = np.ma.zeros_like(obs)
+    null, alt = get_loglike_map(
+        _to_unseen(expected_obs_map, mask), _to_unseen(short_term_map, mask)
+    )
+    return _to_masked(null, mask), _to_masked(alt, mask)
 
-    k = obs[mask]
-    mu = exp[mask]
-    log_fact_k = gammaln(k + 1.0)
 
-    # xlogy(k, mu) returns 0 when k == 0, even if mu == 0, matching the
-    # k*log(mu) -> 0 limit and avoiding the 0 * -inf = nan case pmf-then-log hits.
-    null_hypothesis[mask] = xlogy(k, mu) - mu - log_fact_k
-    alternative_hypothesis[mask] = xlogy(k, k) - k - log_fact_k
+def _to_unseen(h2d: ndarrf64, mask: ndarrbool) -> ndarrf64:
+    """2-D map -> plain array with ``hp.UNSEEN`` outside *mask*, for the HEALPix helpers."""
+    return np.where(mask, np.ma.getdata(h2d), hp.UNSEEN)
 
-    return null_hypothesis, alternative_hypothesis
+
+def _to_masked(h2d: ndarrf64, mask: ndarrbool) -> np.ma.MaskedArray:
+    """Plain array -> masked array, ``0.0`` and masked outside *mask*."""
+    return np.ma.masked_array(np.where(mask, h2d, 0.0), mask=~mask)
 
 
 def compute_null_alt_maps(
@@ -172,29 +171,12 @@ def compute_null_alt_lhaaso(
         maps, in-FOV pixels only (out-of-FOV pixels are left at ``0.0``; the
         caller applies its own ``hp.UNSEEN`` mask).
     """
-    thisdata = obs_and_exp_bin_maps[low_fhit_bins[0]][1]
-    thisdata = np.ma.masked_array(thisdata, mask=~mask)
-    null_tot = np.ma.zeros_like(thisdata, dtype=float)
-    alt_tot = np.ma.zeros_like(null_tot, dtype=float)
-
-    for bin_id in low_fhit_bins:
-        exp_map, obs_map = obs_and_exp_bin_maps[bin_id]
-        null, alt = get_loglike_lhaaso(exp_map, obs_map, mask=mask)
-        null_tot[mask] += null[mask]
-        alt_tot[mask] += alt[mask]
-
-    combined_exp = np.ma.zeros_like(null_tot)
-    combined_obs = np.ma.zeros_like(null_tot)
-    for bin_id in high_fhit_bins:
-        exp_map, obs_map = obs_and_exp_bin_maps[bin_id]
-        combined_obs[mask] += obs_map[mask]
-        combined_exp[mask] += exp_map[mask]
-    high_null, high_alt = get_loglike_lhaaso(combined_exp, combined_obs, mask=mask)
-
-    null_tot[mask] += high_null[mask]
-    alt_tot[mask] += high_alt[mask]
-
-    return null_tot, alt_tot
+    pairs = {
+        bin_id: (_to_unseen(exp_map, mask), _to_unseen(obs_map, mask))
+        for bin_id, (exp_map, obs_map) in obs_and_exp_bin_maps.items()
+    }
+    null_tot, alt_tot = compute_null_alt_maps(pairs, low_fhit_bins, high_fhit_bins)
+    return _to_masked(null_tot, mask), _to_masked(alt_tot, mask)
 
 
 def get_ts_map(
@@ -439,13 +421,16 @@ def _ts_to_significance(
     """
     # NOTE: some pixels tend to yield infinite significance and therefore require
     # special care. We break the computation of the significance into three realms.
-    ts = np.asarray(ts, dtype=np.float64)
+    # TS >= 0 by construction; clip float round-off so TS=0 does not give -inf sigma.
+    ts = np.clip(np.asarray(ts, dtype=np.float64), 0.0, None)
     significance = np.empty_like(ts)
     low_ts_regime = ts <= low_ts_threshold
     mid_ts_regime = (ts > low_ts_threshold) & (ts <= high_threshold)
     high_ts_regime = ts > high_threshold
 
-    significance[low_ts_regime] = norm.isf(chi2.sf(ts[low_ts_regime], ndof_eff))
+    significance[low_ts_regime] = norm.isf(
+        np.minimum(chi2.sf(ts[low_ts_regime], ndof_eff), 1 - 1e-15)
+    )
     significance[mid_ts_regime] = np.sqrt(
         chi2.isf(chi2.sf(ts[mid_ts_regime], ndof_eff), 1)
     )
@@ -742,6 +727,7 @@ def display_ts_dist(
 
     if is_h2D:
         finite_ts = ts_map.compressed()
+        finite_ts = finite_ts[np.isfinite(finite_ts)]
     else:
         finite_ts = ts_map[(ts_map != hp.UNSEEN) & np.isfinite(ts_map)]
     ts_max = finite_ts.max()
@@ -890,6 +876,24 @@ def display_ts_h2d(
     :param vmin: lower bound of the colorbar; defaults to the data minimum
     :param vmax: upper bound of the colorbar; defaults to the data maximum
     """
+    _display_h2d(
+        ts_map, outname, outdir, start_time, stop_time, ra_lim, dec_lim, vmin, vmax, "TS"
+    )
+
+
+def _display_h2d(
+    h2d: ndarrf64,
+    outname: str,
+    outdir: Path,
+    start_time: float,
+    stop_time: float,
+    ra_lim: list[float] | None,
+    dec_lim: list[float] | None,
+    vmin: float | None,
+    vmax: float | None,
+    cbar_label: str,
+) -> None:
+    """Shared body of :func:`display_ts_h2d` / :func:`display_sig_h2d`."""
     if ra_lim is not None and dec_lim is not None:
         extent = [ra_lim[0], ra_lim[1], dec_lim[0], dec_lim[1]]
     else:
@@ -897,7 +901,7 @@ def display_ts_h2d(
 
     fig, ax = plt.subplots(figsize=(9, 8))
     im = ax.imshow(
-        ts_map.T,
+        h2d.T,
         origin="lower",
         extent=extent,
         aspect="auto",
@@ -908,7 +912,7 @@ def display_ts_h2d(
 
     ax.set_title(f"{start_time:.2f} to {stop_time:.2f} [MJD]", fontsize=20)
     cbar = fig.colorbar(im, ax=ax)
-    cbar.set_label("TS", fontsize=24)
+    cbar.set_label(cbar_label, fontsize=24)
 
     logger.info("Saving %s", outdir / f"{outname}_2d.png")
     fig.savefig(outdir / f"{outname}_2d.png", dpi=300, bbox_inches="tight")
@@ -936,6 +940,7 @@ def display_sig_dist(
     """
     if is_h2D:
         finite_sig = sig_map.compressed()
+        finite_sig = finite_sig[np.isfinite(finite_sig)]
     else:
         finite_sig = sig_map[(sig_map != hp.UNSEEN) & np.isfinite(sig_map)]
     sig_min, sig_max = finite_sig.min(), finite_sig.max()
@@ -1070,29 +1075,18 @@ def display_sig_h2d(
     :param vmin: lower bound of the colorbar; defaults to the data minimum
     :param vmax: upper bound of the colorbar; defaults to the data maximum
     """
-    if ra_lim is not None and dec_lim is not None:
-        extent = [ra_lim[0], ra_lim[1], dec_lim[0], dec_lim[1]]
-    else:
-        extent = [0.0, 360.0, -90.0, 90.0]
-
-    fig, ax = plt.subplots(figsize=(9, 8))
-    im = ax.imshow(
-        sig_map.T,
-        origin="lower",
-        extent=extent,
-        aspect="auto",
-        cmap="viridis",
-        vmin=vmin,
-        vmax=vmax,
+    _display_h2d(
+        sig_map,
+        outname,
+        outdir,
+        start_time,
+        stop_time,
+        ra_lim,
+        dec_lim,
+        vmin,
+        vmax,
+        r"$\sigma_\text{ARU}$",
     )
-
-    ax.set_title(f"{start_time:.2f} to {stop_time:.2f} [MJD]", fontsize=20)
-    cbar = fig.colorbar(im, ax=ax)
-    cbar.set_label(r"$\sigma_\text{ARU}$", fontsize=24)
-
-    logger.info("Saving %s", outdir / f"{outname}_2d.png")
-    fig.savefig(outdir / f"{outname}_2d.png", dpi=300, bbox_inches="tight")
-    plt.close(fig)
 
 
 def display_sig_source(
@@ -1208,7 +1202,7 @@ def display_sig_source(
                 )
 
                 # retrieve the significance at the current sky position
-                pix_at_source = hp.ang2pix(sigmap_nside, lon, dec, lonlat=True)
+                pix_at_source = hp.ang2pix(sigmap_nside, lon, src_dec, lonlat=True)
                 logger.info(
                     f"Significance at source: {sigmap[pix_at_source]} for MJD: {start_mjd:.2f}"
                 )
