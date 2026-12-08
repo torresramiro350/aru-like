@@ -64,14 +64,6 @@ def _build_parser() -> argparse.ArgumentParser:
         description="Blind source search on HEALPix significance sky maps.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    # subparsers = parser.add_subparsers(dest="subcommand", metavar="SUBCOMMAND")
-    # subparsers.required = True
-
-    # parser = subparsers.add_parser(
-    #     "segmentation",
-    #     help="Photutils connected-component segmentation search.",
-    #     formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-    # )
     parser.add_argument(
         "sigmap_file", type=Path, help="Path to a HEALPix significance FITS map."
     )
