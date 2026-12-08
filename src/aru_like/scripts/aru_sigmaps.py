@@ -13,6 +13,7 @@ import argparse
 from pathlib import Path
 
 import healpy as hp
+import numpy as np
 
 from aru_like.logging import get_logger, setup_logging
 from aru_like.maptrees import load_exposure_map
@@ -244,6 +245,7 @@ def _estimate_ts_and_significance_from_lhaaso_maptree(args: argparse.Namespace) 
     )
 
     finite_ts = ts_map_all.compressed()
+    finite_ts = finite_ts[np.isfinite(finite_ts)]
     dof_eff, _, _ = chi2.fit(finite_ts, floc=0, fscale=1)
 
     tsmap_name = args.input_smoothed_map_short_term.stem.replace("_smoothed", "")
@@ -265,7 +267,7 @@ def _estimate_ts_and_significance_from_lhaaso_maptree(args: argparse.Namespace) 
         bunit="TS",
     )
 
-    expected_dof = len(low_fhit_bins + 1)
+    expected_dof = len(low_fhit_bins) + 1
     logger.info("Evaluating the significance map")
     sigmap_all = get_significance_lhaaso(ts_map_all, mask=bkg_mask, ndof_eff=expected_dof)
 
@@ -282,8 +284,8 @@ def _estimate_ts_and_significance_from_lhaaso_maptree(args: argparse.Namespace) 
         stop_mjd=short_term_metadata.stopmjd,
         transits=short_term_metadata.ntransits,
         overwrite=True,
-        hist_type="TS",
-        bunit="TS",
+        hist_type="significance",
+        bunit="sigma",
     )
 
     if args.generate_figures:
@@ -406,7 +408,10 @@ def main() -> None:
         help="Path to long-term energy-binned smoothed map",
     )
     energy_parser.add_argument(
-        "--exposure-map", type=Path, help="Exposure map to estimate expected counts map"
+        "--exposure-map",
+        type=Path,
+        required=True,
+        help="Exposure map to estimate expected counts map",
     )
 
     # Use lhaaso maps
