@@ -43,3 +43,30 @@ def maptree_factory(in_fov):
         return maptree
 
     return _factory
+
+
+@pytest.fixture
+def lhaaso_metadata():
+    """Coarse 5 deg LHAASO grid over RA [0, 360] x Dec [-20, 80], all pixels valid."""
+    from aru_like.typing import LHAASOMetadataContainer
+
+    width = 5.0
+    ra_centers = np.arange(0.0, 360.0, width) + width / 2
+    dec_centers = np.arange(-20.0, 80.0, width) + width / 2
+    return LHAASOMetadataContainer(
+        nbins_ra=ra_centers.size,
+        nbins_dec=dec_centers.size,
+        ra_centers=ra_centers,
+        dec_centers=dec_centers,
+        ntransits=1.0,
+        startmjd=59000.0,
+        stopmjd=59001.0,
+        ra_width=width,
+        dec_width=width,
+        dec_fov_min=-20.0,
+        dec_fov_max=80.0,
+        ra_range=[0.0, 360.0],
+        dec_range=[-20.0, 80.0],
+        analysis_bins=["0", "1", "2"],
+        mask=np.ones((ra_centers.size, dec_centers.size), dtype=bool),
+    )
