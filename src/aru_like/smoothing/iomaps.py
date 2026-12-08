@@ -1,4 +1,5 @@
 import collections
+import contextlib
 from pathlib import Path
 from typing import Callable
 
@@ -32,6 +33,15 @@ from ..typing import (
 from .top_hat_smoothing import erosion_h2d, smooth_h2d, smooth_map
 
 logger = get_logger(__name__)
+
+
+@contextlib.contextmanager
+def _atomic_h5_writer(outfile_path: Path):
+    """Write HDF5 to a temp file and rename on success, so a killed job leaves no partial output."""
+    tmp = Path(outfile_path).with_name(Path(outfile_path).name + ".tmp")
+    with h5py.File(tmp, "w", libver="latest") as iohd5:
+        yield iohd5
+    tmp.replace(outfile_path)
 
 
 def _is_root(path: Path) -> bool:
@@ -199,7 +209,7 @@ def save_smoothed_map(
 
     maptree_metadata = load_metadata(maptree_infile)
 
-    with h5py.File(outfile_path, "w", libver="latest") as iohd5:
+    with _atomic_h5_writer(outfile_path) as iohd5:
         outmaptree = iohd5.create_group("maptree")
         obs_group = outmaptree.create_group("data")
         bkg_group = outmaptree.create_group("bkg")
@@ -372,7 +382,7 @@ def save_smoothed_map_energy(
         )
     """
     metadata, data_map = load_energy_map(map_filepath)
-    with h5py.File(outfile_path, "w", libver="latest") as iohd5:
+    with _atomic_h5_writer(outfile_path) as iohd5:
         outmap: h5py.Group = iohd5.create_group("map")
         outmap.attrs["nside"] = metadata["nside"]
         outmap.attrs["startmjd"] = metadata["startmjd"]
@@ -479,7 +489,7 @@ def save_smoothed_map_lhaaso(
         maptree_metadata.mask, roi_radius=5.0, pix_size=maptree_metadata.ra_width
     )
 
-    with h5py.File(outfile_path, "w", libver="latest") as iohd5:
+    with _atomic_h5_writer(outfile_path) as iohd5:
         outmaptree = iohd5.create_group("maptree")
         obs_group = outmaptree.create_group("data")
         bkg_group = outmaptree.create_group("bkg")
