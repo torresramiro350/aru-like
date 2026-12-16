@@ -166,6 +166,14 @@ def test_compute_quantile_from_hist_low_level(containment_hist):
     assert q == pytest.approx(0.5)
 
 
+def test_compute_quantile_from_hist_negative_weight_bin_keeps_ecdf_monotone():
+    """Negative LHAASO weights make the raw ECDF [2/3, 4/3, 1/3, 1] non-monotone;
+    clipping + running max gives [2/3, 1, 1, 1], so 0.68 lands in the first gap."""
+    hist = _uniform_hist([2, 2, -3, 2], lo=0.0, hi=4.0)
+    q = response._compute_quantile_from_hist(hist, containment_radii_level=0.68)
+    assert q == pytest.approx(0.5 + (0.68 - 2 / 3) / (1 / 3))
+
+
 def test_compute_quantile_from_hist_rejects_non_histogram():
     """Non-histogram input raises ``TypeError`` with a helpful message."""
     with pytest.raises(TypeError, match="Expected a histogram"):

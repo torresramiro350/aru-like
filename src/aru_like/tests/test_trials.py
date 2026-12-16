@@ -160,3 +160,10 @@ def test_run_aru_trials_injection_mode_smoke(maptree_factory):
     )
     assert len(table) == 2
     assert np.all(np.isfinite(table["max_sigma"]))
+
+
+def test_run_aru_trials_reproducible_with_seed(maptree_factory):
+    null = maptree_factory(["b0", "b1"], seed=3)
+    first = _run_trials(null, n_trials=2, seed=7)
+    second = _run_trials(null, n_trials=2, seed=7)
+    np.testing.assert_array_equal(first["max_sigma"], second["max_sigma"])

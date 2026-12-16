@@ -283,7 +283,7 @@ def test_get_ts_map_fava_basic():
 
 
 def test_get_significance_map_low_regime():
-    ts = np.array([0.0, 1.0, 10.0, 100.0])
+    ts = np.array([1.0, 10.0, 100.0])
     sig = tsm.get_significance_map(ts, ndof_eff=1, low_ts_threshold=110)
     np.testing.assert_allclose(sig, norm.isf(chi2.sf(ts, 1)))
 
@@ -510,3 +510,25 @@ def test_display_sig_source_with_catalog(tmp_path):
         source_decs=[22.02, -50.0],
     )
     assert (tmp_path / "sigmap_Crab_cart.png").exists()
+
+
+@pytest.mark.parametrize("ts", [0.0, -1e-12, 1e-6])
+def test_get_significance_map_finite_near_zero_ts(ts):
+    """TS = 0 (or float round-off below it) used to give -inf sigma."""
+    sig = tsm.get_significance_map(np.array([ts]), ndof_eff=4)
+    assert np.isfinite(sig).all()
+
+
+@pytest.mark.parametrize("display", [tsm.display_ts_dist, tsm.display_sig_dist])
+def test_display_dist_h2d_ignores_non_finite_pixels(tmp_path, display):
+    values = np.random.default_rng(0).chisquare(df=2, size=(10, 10))
+    values[0, 0] = np.inf
+    values[0, 1] = -np.inf
+    data = np.ma.masked_array(values, mask=np.zeros_like(values, dtype=bool))
+
+    if display is tsm.display_ts_dist:
+        display(data, tmp_path, "h2d", dof=2, fit_chi2=True, is_h2D=True)
+    else:
+        display(data, tmp_path, "h2d", is_h2D=True)
+
+    assert list(tmp_path.glob("*.png"))

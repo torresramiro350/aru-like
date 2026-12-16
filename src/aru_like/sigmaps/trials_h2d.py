@@ -226,11 +226,7 @@ def ts_and_sig_from_h2d(
         exp_obs_maptree, low_fhit_bins, high_fhit_bins, mask=analysis_mask
     )
 
-    # ts_vals = -2.0 * (np.ma.getdata(null_map) - np.ma.getdata(alt_map))
     ts_vals = -2 * (null_map - alt_map)
-    # alt is the MLE, so TS >= 0; clip float round-off.
-    # ts_vals = np.where(analysis_mask, np.clip(ts_vals, 0.0, None), np.nan)
-    # ts_map = np.ma.masked_array(ts_vals, mask=~analysis_mask)
 
     dof = ndof_eff if ndof_eff is not None else len(low_fhit_bins) + 1
     sig_map = get_significance_lhaaso(ts_vals, mask=analysis_mask, ndof_eff=dof)
@@ -327,7 +323,7 @@ def _max_significance_h2d(sig_map: np.ma.MaskedArray, empty_value: float = 0.0) 
     :return: maximum significance in sigma.
     """
     vals = np.ma.compressed(sig_map)
-    # vals = vals[np.isfinite(vals)]
+    vals = vals[np.isfinite(vals)]
     return float(vals.max()) if vals.size else empty_value
 
 

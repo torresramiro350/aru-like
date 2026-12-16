@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use aru-like, please cite the paper below."
+title: "aru-like"
+type: software
+license: BSD-3-Clause
+authors:
+  - family-names: "Torres-Escobedo"
+    given-names: "Ramiro"
+  - family-names: "Hernández Cadena"
+    given-names: "Sergio"
+preferred-citation:
+  type: conference-paper
+  title: "A preliminary All-sky search of Flaring and transient in the TeV gamma-ray sky observed by HAWC"
+  authors:
+    - family-names: "Hernández Cadena"
+      given-names: "Sergio"
+    - family-names: "Torres Escobedo"
+      given-names: "Ramiro"
+    - family-names: "Zhou"
+      given-names: "Hao"
+  doi: "10.22323/1.501.0674"
+  journal: "PoS"
+  collection-title: "ICRC2025"
+  start: 674
+  year: 2025

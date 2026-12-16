@@ -6,7 +6,10 @@ import healpy as hp
 import numpy as np
 import uproot as up
 
+from ..logging import get_logger
 from ..typing import LHAASOPSFContainer, PsfContainmentContainer, ndarrf64, ndarri64
+
+logger = get_logger(__name__)
 
 
 def angular_separation(theta1, phi1, theta2, phi2):
@@ -77,7 +80,8 @@ def _compute_quantile_from_hist(
         raise TypeError(f"Expected a histogram but got {type(psf_hist).__name__}")
 
     pdf = psf_hist.values() / psf_hist.values().sum()
-    ecdf = np.cumsum(pdf)
+    # Negative weights (LHAASO bkgflag == 0) can make the ECDF decrease; np.interp needs it monotone.
+    ecdf = np.maximum.accumulate(np.clip(np.cumsum(pdf), 0.0, 1.0))
     psf_radius = np.interp(containment_radii_level, ecdf, psf_hist.axes[0].centers)
 
     return psf_radius
@@ -171,6 +175,9 @@ def get_psf_containment_radii(
                         del_angle.fill(psi[mask], weight=w[mask])
 
                 else:
+                    logger.warning(
+                        f"No events in nHit bin {bin_id}; using the all-bins PSF"
+                    )
                     if w is None:
                         del_angle.fill(psi)
                     else:
