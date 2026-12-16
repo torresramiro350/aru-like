@@ -265,7 +265,7 @@ def _estimate_ts_and_significance_from_lhaaso_maptree(args: argparse.Namespace) 
         bunit="TS",
     )
 
-    expected_dof = len(low_fhit_bins + 1)
+    expected_dof = len(low_fhit_bins) + 1
     logger.info("Evaluating the significance map")
     sigmap_all = get_significance_lhaaso(ts_map_all, mask=bkg_mask, ndof_eff=expected_dof)
 
