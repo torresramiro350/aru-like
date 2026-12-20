@@ -28,3 +28,6 @@ wheels/
 /docs/api/aru_like.sigmaps.rst
 /docs/api/aru_like.smoothing.rst
 /docs/api/aru_like.typing.rst
+
+#VScode
+.vscode
