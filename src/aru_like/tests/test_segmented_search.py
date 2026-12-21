@@ -338,3 +338,37 @@ def test_blind_search_on_array_covers_gaps_between_tile_centres():
         lonlat=True,
     )
     assert np.rad2deg(sep) < 1.0
+
+
+def test_blind_search_h2d_reads_requested_extname(tmp_path):
+    from aru_like.sigmaps.ts_and_sig_maps import save_th2d
+
+    n_ra, n_dec = 120, 60  # 0.1 deg pixels, RA 0-12, Dec -2-4
+    primary = np.zeros((n_ra, n_dec))
+    primary[20:26, 25:31] = 8.0  # centred at RA 2.3 deg
+    extra = np.zeros((n_ra, n_dec))
+    extra[80:86, 25:31] = 8.0  # centred at RA 8.3 deg
+    path = tmp_path / "sigmap.fits.gz"
+    save_th2d(
+        path,
+        primary,
+        ra_min=0.0,
+        ra_max=12.0,
+        ra_step=0.1,
+        dec_min=-2.0,
+        dec_max=4.0,
+        dec_step=0.1,
+        start_mjd=0.0,
+        stop_mjd=1.0,
+        transits=1.0,
+        extra_maps={"SIG_EXCESS": extra},
+    )
+
+    t_primary = bsm.blind_search(path, src_pix_radius=1, threshold=5.0, is_h2d=True)
+    t_extra = bsm.blind_search(
+        path, src_pix_radius=1, threshold=5.0, is_h2d=True, extname="SIG_EXCESS"
+    )
+
+    assert len(t_primary) == 1 and len(t_extra) == 1
+    np.testing.assert_allclose(t_primary["sky_centroid.ra"], 2.3, atol=0.2)
+    np.testing.assert_allclose(t_extra["sky_centroid.ra"], 8.3, atol=0.2)

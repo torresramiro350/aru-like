@@ -36,6 +36,7 @@ def _run_segmentation(args: argparse.Namespace) -> int:
             test_radius=args.test_radius * u.deg,
             resolution=args.resolution * u.arcmin,
             is_h2d=args.is_h2d,
+            extname=args.extname,
         )
     except Exception as exc:
         logger.error(f"blind_search_segmentation failed: {exc}", exc_info=True)
@@ -104,6 +105,15 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="is_h2d",
         help="Using LHAASO data convention of 2Dim histograms?",
         action="store_true",
+    )
+    parser.add_argument(
+        "--extname",
+        dest="extname",
+        type=str,
+        default="PRIMARY",
+        help="HDU of the 2D-histogram file to search (--is-h2d only): PRIMARY "
+        "(ARU significance or TS), SIG_EXCESS, SIG_DEFICIT, SIG_LOW, SIG_HIGH, "
+        "TS_EXCESS or TS_DEFICIT. --threshold is in the units of that map.",
     )
     parser.add_argument(
         "--outfile",

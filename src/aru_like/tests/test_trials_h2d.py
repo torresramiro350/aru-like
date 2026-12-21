@@ -465,7 +465,10 @@ def test_run_aru_trials_h2d_background_only_table(exp_maptree, psf_radii, metada
     table = _run(exp_maptree, psf_radii, metadata, n_trials=3)
 
     n_bands = len(th2d.get_dec_band_edges(-20.0, 80.0)) - 1
-    assert table.colnames == ["trial_id", "max_sigma", "max_sigma_dec"]
+    expected = ["trial_id", "max_sigma", "max_sigma_dec"]
+    for name in th2d.TRIAL_MAP_NAMES:
+        expected += [f"max_{name.lower()}", f"max_{name.lower()}_dec"]
+    assert table.colnames == expected
     np.testing.assert_array_equal(table["trial_id"], [0, 1, 2])
     assert table["max_sigma_dec"].shape == (3, n_bands)
     assert np.all(np.isfinite(table["max_sigma"]))
@@ -480,6 +483,43 @@ def test_run_aru_trials_h2d_background_only_table(exp_maptree, psf_radii, metada
     np.testing.assert_allclose(
         th2d.read_dec_band_edges(table), np.arange(-15.0, 76.0, 5.0)
     )
+
+
+def test_split_ts_and_sig_from_h2d_parts_sum_to_ts(fov_mask):
+    rng = np.random.default_rng(2)
+    exp = {bid: np.full((N_RA, N_DEC), 5.0) for bid in ("0", "1", "2")}
+    obs = {bid: rng.poisson(5.0, (N_RA, N_DEC)).astype(float) for bid in exp}
+
+    maps = th2d.split_ts_and_sig_from_h2d(exp, obs, ["0"], ["1", "2"], fov_mask)
+    ts_map, sig_map = th2d.ts_and_sig_from_h2d(exp, obs, ["0"], ["1", "2"], fov_mask)
+
+    assert set(maps) == set(th2d.TRIAL_MAP_NAMES)
+    np.testing.assert_allclose(
+        np.ma.getdata(maps["TS_EXCESS"] + maps["TS_DEFICIT"])[fov_mask],
+        np.ma.getdata(ts_map)[fov_mask],
+    )
+    np.testing.assert_allclose(
+        np.ma.getdata(maps["SIG"])[fov_mask], np.ma.getdata(sig_map)[fov_mask]
+    )
+    assert np.all(np.ma.compressed(maps["SIG_EXCESS"]) >= 0.0)
+
+
+def test_run_aru_trials_h2d_search_map_selects_max_sigma(
+    exp_maptree, psf_radii, metadata
+):
+    default = _run(exp_maptree, psf_radii, metadata, n_trials=2)
+    excess = _run(exp_maptree, psf_radii, metadata, n_trials=2, search_map="SIG_EXCESS")
+
+    np.testing.assert_array_equal(default["max_sigma"], default["max_sig"])
+    np.testing.assert_array_equal(excess["max_sigma"], excess["max_sig_excess"])
+    # same seed: same Poisson samples, so the stored maxima agree
+    np.testing.assert_array_equal(default["max_ts_excess"], excess["max_ts_excess"])
+    assert excess.meta["SRCHMAP"] == "SIG_EXCESS"
+
+
+def test_run_aru_trials_h2d_unknown_search_map_raises(exp_maptree, psf_radii, metadata):
+    with pytest.raises(ValueError, match="search_map"):
+        _run(exp_maptree, psf_radii, metadata, search_map="TS")
 
 
 def test_run_aru_trials_h2d_reproducible_with_seed(exp_maptree, psf_radii, metadata):

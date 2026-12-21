@@ -241,6 +241,7 @@ def blind_search(
     test_radius: u.Quantity | None = 10 * u.deg,
     resolution: u.Quantity | None = 3 * u.arcmin,
     is_h2d: bool = False,
+    extname: str = "PRIMARY",
 ) -> Table | None:
     """Photutils segmentation-based blind search on a HEALPix significance map.
 
@@ -249,19 +250,25 @@ def blind_search(
 
     :param skymap_filepath: Path to a HEALPix FITS significance map.
     :param src_pix_radius: Expected source radius in projected pixels.
-    :param threshold: Detection threshold in map units (sigma).
+    :param threshold: Detection threshold in map units (sigma, or TS for a
+        TS map).
     :param test_radius: Angular half-size of each reprojection patch.
     :param resolution: Angular size of one projected pixel.
     :param is_h2d: Healpix map or 2D histogram?
+    :param extname: HDU of a 2D-histogram file to search (``is_h2d`` only):
+        ``PRIMARY`` (ARU significance or TS), or one of the extra maps written
+        by ``arusigmap``, e.g. ``SIG_EXCESS``, ``SIG_DEFICIT``, ``SIG_LOW``,
+        ``SIG_HIGH``, ``TS_EXCESS``, ``TS_DEFICIT``.
     :return: Averaged source catalog as an astropy Table, or ``None``.
     """
 
     if is_h2d:
         with fits.open(skymap_filepath) as hdul:
-            primary = hdul["PRIMARY"]
-            data = hdul[0].data
+            hdu = hdul[extname]
+            data = np.asarray(hdu.data)
+            header = hdu.header.copy()
 
-        wcs = WCS(primary.header)
+        wcs = WCS(header)
         skymap = np.ma.masked_array(data, ~np.isfinite(data))
         catalog = blind_search_on_h2d(
             skymap, wcs, src_pix_radius=src_pix_radius, threshold=threshold

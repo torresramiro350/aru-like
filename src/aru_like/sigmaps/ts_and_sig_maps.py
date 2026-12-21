@@ -5,7 +5,7 @@ import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.special import gammaln, xlogy
-from scipy.stats import chi2, norm
+from scipy.stats import binom, chi2, norm
 
 from aru_like.processing.skymap_processing import get_exp_counts_h2d, get_exp_counts_map
 
@@ -146,19 +146,61 @@ def compute_null_alt_maps(
     return null_tot, alt_tot
 
 
+def _split_term_lhaaso(
+    exp_map: ndarrf64, obs_map: ndarrf64, mask: ndarrbool
+) -> tuple[ndarrf64, ...]:
+    """Log-likelihoods of one term and its TS split by the sign of the excess.
+
+    The term TS is ``TS_t = -2 (ln L_null - ln L_alt)``, the Poisson
+    deviance of the term. It goes to the excess part where ``obs > exp``
+    and to the deficit part where ``obs < exp``; where ``obs == exp`` the
+    TS is ``0``. Pixels with an undefined TS (``NaN``) are ``NaN`` in both
+    parts.
+
+    :param exp_map: expected counts of the term, ``hp.UNSEEN`` outside
+        *mask*.
+    :param obs_map: observed counts of the term, ``hp.UNSEEN`` outside
+        *mask*.
+    :param mask: valid-pixel mask, ``True`` = pixel used.
+    :return: ``(null, alt, ts_excess, ts_deficit)`` for the pixels in
+        *mask* only (1-D arrays, in the order of ``exp_map[mask]``).
+    """
+    null, alt = get_loglike_map(exp_map, obs_map)
+    null, alt = null[mask], alt[mask]
+    exp_vals, obs_vals = exp_map[mask], obs_map[mask]
+
+    ts_term = -2 * (null - alt)
+    ts_excess = np.where(obs_vals > exp_vals, ts_term, 0.0)
+    ts_deficit = np.where(obs_vals < exp_vals, ts_term, 0.0)
+    undefined = np.isnan(ts_term)
+    ts_excess[undefined] = np.nan
+    ts_deficit[undefined] = np.nan
+
+    return null, alt, ts_excess, ts_deficit
+
+
 def compute_null_alt_lhaaso(
     obs_and_exp_bin_maps: dict[str, tuple[ndarrf64, ndarrf64]],
     low_fhit_bins: list[str],
     high_fhit_bins: list[str],
     mask: ndarrbool,
-) -> tuple[ndarrf64, ndarrf64]:
-    """Sum per-bin log-likelihoods into total null/alternative maps.
+) -> tuple[np.ma.MaskedArray, ...]:
+    """Sum per-bin log-likelihoods into total null/alternative maps and split
+    the TS into its excess and deficit parts.
 
-    Shared reduction behind both :func:`get_ts_map` and
-    ``ts_and_sig_from_data``: low-fhit bins are summed individually; high-fhit
-    bins are summed into one combined ``(exp, obs)`` pair before its
-    log-likelihood is added in. Callers differ only in how the per-bin
-    ``(exp, obs)`` pairs are produced.
+    The terms are the same as in :func:`compute_null_alt_maps`: low-fhit
+    bins are used individually, high-fhit bins are summed into one combined
+    ``(exp, obs)`` pair before its log-likelihood is computed. For every
+    term ``t``, its TS ``TS_t = -2 (ln L_null,t - ln L_alt,t)`` is also
+    added to
+
+    * ``ts_excess`` where ``obs_t > exp_t``, and
+    * ``ts_deficit`` where ``obs_t < exp_t``,
+
+    so that ``ts_excess + ts_deficit = -2 (null_tot - alt_tot)``, the ARU
+    TS. ``ts_excess`` is the likelihood ratio with the normalisation of
+    every term constrained to ``a_t >= 1`` (``ts_deficit``: ``a_t <= 1``):
+    the sign of the change is kept and no spectral shape is assumed.
 
     :param obs_and_exp_bin_maps: per-bin ``(expected_counts_map, observed_map)``
         pairs, keyed by bin id. Must contain an entry for every id in
@@ -166,17 +208,93 @@ def compute_null_alt_lhaaso(
     :param low_fhit_bins: bin ids processed individually.
     :param high_fhit_bins: bin ids combined into a single ``(exp, obs)`` pair
         before their log-likelihood is computed.
-    :param bkg_mask: Eroded mask from the bkg smoothing
-    :return: ``(null_loglike_tot, alt_loglike_tot)`` summed log-likelihood
-        maps, in-FOV pixels only (out-of-FOV pixels are left at ``0.0``; the
-        caller applies its own ``hp.UNSEEN`` mask).
+    :param mask: valid-pixel mask, ``True`` = pixel used (e.g. the eroded
+        mask from the bkg smoothing).
+    :return: ``(null_loglike_tot, alt_loglike_tot, ts_excess, ts_deficit)``
+        masked maps (masked and ``0.0`` outside *mask*).
     """
     pairs = {
         bin_id: (_to_unseen(exp_map, mask), _to_unseen(obs_map, mask))
         for bin_id, (exp_map, obs_map) in obs_and_exp_bin_maps.items()
     }
-    null_tot, alt_tot = compute_null_alt_maps(pairs, low_fhit_bins, high_fhit_bins)
-    return _to_masked(null_tot, mask), _to_masked(alt_tot, mask)
+    null_tot = np.zeros(np.shape(mask), dtype=float)
+    alt_tot = np.zeros_like(null_tot)
+    ts_excess = np.zeros_like(null_tot)
+    ts_deficit = np.zeros_like(null_tot)
+
+    def _accumulate(exp_map: ndarrf64, obs_map: ndarrf64) -> None:
+        """Add one term to the four running maps."""
+        null, alt, excess, deficit = _split_term_lhaaso(exp_map, obs_map, mask)
+        null_tot[mask] += null
+        alt_tot[mask] += alt
+        ts_excess[mask] += excess
+        ts_deficit[mask] += deficit
+
+    for bin_id in low_fhit_bins:
+        _accumulate(*pairs[bin_id])
+
+    # NOTE: as in compute_null_alt_maps, the high fHit bins (low statistics)
+    # are combined into one term before the log-likelihood is computed.
+    combined_exp = np.zeros_like(null_tot)
+    combined_obs = np.zeros_like(null_tot)
+    for bin_id in high_fhit_bins:
+        exp_map, obs_map = pairs[bin_id]
+        combined_exp[mask] += exp_map[mask]
+        combined_obs[mask] += obs_map[mask]
+    _accumulate(_to_unseen(combined_exp, mask), _to_unseen(combined_obs, mask))
+
+    return (
+        _to_masked(null_tot, mask),
+        _to_masked(alt_tot, mask),
+        _to_masked(ts_excess, mask),
+        _to_masked(ts_deficit, mask),
+    )
+
+
+def get_signed_significance_lhaaso(
+    obs_and_exp_bin_maps: dict[str, tuple[ndarrf64, ndarrf64]],
+    bin_ids: list[str],
+    mask: ndarrbool,
+) -> np.ma.MaskedArray:
+    """Signed significance of the summed counts of some fhit bins.
+
+    The observed and expected counts of *bin_ids* are summed into one
+    ``(exp, obs)`` pair (one common normalisation for those bins) and
+
+    .. math::
+
+        S = \\mathrm{sign}(N_\\mathrm{obs} - N_\\mathrm{exp})\\,\\sqrt{\\mathrm{TS}},
+        \\quad \\mathrm{TS} = -2\\,(\\ln\\mathcal{L}_\\mathrm{null}
+        - \\ln\\mathcal{L}_\\mathrm{alt})
+
+    with the log-likelihoods of :func:`get_loglike_map`: positive for an
+    excess, negative for a deficit, ``N(0, 1)`` under the null when the
+    counts are large. For the high-fhit bins ``S**2`` is the TS of the
+    combined high-fhit term of :func:`compute_null_alt_lhaaso`; with few
+    counts per pixel it is discrete (a pixel without counts gives
+    ``-sqrt(2 N_exp)``), so it is a diagnostic, not a significance to
+    threshold on.
+
+    :param obs_and_exp_bin_maps: per-bin ``(expected_counts_map, observed_map)``
+        pairs, keyed by bin id.
+    :param bin_ids: bin ids whose counts are summed.
+    :param mask: valid-pixel mask, ``True`` = pixel used.
+    :return: masked signed-significance map (masked and ``0.0`` outside *mask*).
+    """
+    exp_sum = np.zeros(np.shape(mask), dtype=float)
+    obs_sum = np.zeros_like(exp_sum)
+    for bin_id in bin_ids:
+        exp_map, obs_map = obs_and_exp_bin_maps[bin_id]
+        exp_sum[mask] += np.ma.getdata(exp_map)[mask]
+        obs_sum[mask] += np.ma.getdata(obs_map)[mask]
+
+    null, alt = get_loglike_map(_to_unseen(exp_sum, mask), _to_unseen(obs_sum, mask))
+    # TS >= 0 by construction; clip float round-off before the square root.
+    ts_sum = np.clip(-2 * (null[mask] - alt[mask]), 0.0, None)
+    signed = np.zeros_like(exp_sum)
+    signed[mask] = np.sign(obs_sum[mask] - exp_sum[mask]) * np.sqrt(ts_sum)
+
+    return _to_masked(signed, mask)
 
 
 def get_ts_map(
@@ -274,9 +392,10 @@ def get_ts_lhaaso(
     high_bins: list[str],
     mask: ndarrbool,
     disable_progress: bool = False,
-) -> ndarrf64:
+) -> tuple[ndarrf64, ...]:
     """Compute the per-pixel test statistic (TS) map as a log-likelihood ratio over all
-    analysis bins.
+    analysis bins, its excess and deficit parts, and the signed significances of the
+    low and high fhit bins.
 
     The TS is defined as:
 
@@ -286,14 +405,19 @@ def get_ts_lhaaso(
 
     where the log-likelihoods are summed over every analysis bin.  A positive TS indicates
     that the data favour the alternative (flaring) hypothesis over the null (steady
-    emission) hypothesis.  Out-of-FOV pixels (``hp.UNSEEN``) are preserved.
+    emission) hypothesis.
 
     Per-bin expected-counts maps are derived from *short_term_maptree* and
-    *long_term_maptree* via :func:`~aru_like.processing.get_exp_counts_map`,
-    then reduced to the TS map by :func:`compute_null_alt_maps`: low-fhit
-    bins are each processed individually, high-fhit bins (low statistics) are
-    summed into a single combined map before their log-likelihood is
-    computed, then added to the running total alongside the low-fhit bins.
+    *long_term_maptree* via :func:`~aru_like.processing.get_exp_counts_h2d`,
+    then reduced by :func:`compute_null_alt_lhaaso`: low-fhit bins are each
+    processed individually, high-fhit bins (low statistics) are summed into a
+    single combined map before their log-likelihood is computed. The TS of
+    each term is also added to the excess map (more counts than expected) or
+    to the deficit map (fewer counts), so ``ts_excess + ts_deficit = TS``.
+
+    The signed significances of the summed low-fhit and summed high-fhit
+    counts (:func:`get_signed_significance_lhaaso`) tell whether a change is
+    at low or high fhit; they are diagnostics, not used in the TS.
 
     :param short_term_maptree: per-bin short-term ``{"data": .., "bkg": ..}`` maps keyed by
         bin id
@@ -301,8 +425,10 @@ def get_ts_lhaaso(
         bin id
     :param low_bins: ordered list of low-fhit bin ids, processed individually
     :param high_bins: ordered list of high-fhit bin ids, combined into one map before use
+    :param mask: valid-pixel mask, ``True`` = pixel used
     :param disable_progress: disable the tqdm progress bars
-    :return: TS map with ``hp.UNSEEN`` for out-of-FOV pixels
+    :return: ``(ts, ts_excess, ts_deficit, sig_low, sig_high)`` masked maps (masked
+        outside *mask*)
     """
     from tqdm import tqdm
 
@@ -322,12 +448,15 @@ def get_ts_lhaaso(
         )
         obs_exp_maptree[bin_id] = (exp, short_term_maptree[bin_id]["data"])
 
-    null_hyp_map_tot, alt_hyp_map_tot = compute_null_alt_lhaaso(
+    null_hyp_map_tot, alt_hyp_map_tot, ts_excess, ts_deficit = compute_null_alt_lhaaso(
         obs_exp_maptree, low_fhit_bins=low_bins, high_fhit_bins=high_bins, mask=mask
     )
     llratio = -2 * (null_hyp_map_tot - alt_hyp_map_tot)
 
-    return llratio
+    sig_low = get_signed_significance_lhaaso(obs_exp_maptree, low_bins, mask)
+    sig_high = get_signed_significance_lhaaso(obs_exp_maptree, high_bins, mask)
+
+    return llratio, ts_excess, ts_deficit, sig_low, sig_high
 
 
 def get_ts_map_fava(null_hyp_map: ndarrf64, alt_hyp_map: ndarrf64) -> ndarrf64:
@@ -436,6 +565,108 @@ def _ts_to_significance(
     )
     # for very high ts values, we simply take the sqrt of the llratio
     significance[high_ts_regime] = 0.968 * np.sqrt(ts[high_ts_regime])
+
+    return significance
+
+
+def _chibar_sf(ts: ndarrf64, n_terms: int) -> ndarrf64:
+    """Tail probability of a one-sided (excess or deficit) TS.
+
+    Under the null, each of the *n_terms* likelihood terms deviates upwards
+    or downwards with probability 1/2, so the sum of the TS of the terms on
+    one side follows the chi-bar-squared distribution:
+
+    .. math::
+
+        P(\\mathrm{TS} \\geq t) = \\sum_{k=1}^{N} \\binom{N}{k} 2^{-N}\\,
+        P(\\chi^2_k \\geq t), \\quad t > 0
+
+    with an atom ``P(TS = 0) = 2^-N`` (every term on the other side). For
+    ``TS <= 0`` the probability is ``1``; ``NaN`` stays ``NaN``.
+
+    :param ts: one-sided TS values (valid pixels only).
+    :param n_terms: number of likelihood terms ``N``
+        (``len(low_fhit_bins) + 1``).
+    :return: tail probabilities, same shape as *ts*.
+    """
+    ts = np.asarray(ts, dtype=np.float64)
+    pvalue = np.ones_like(ts)
+    positive = ts > 0
+    # NOTE: loop over k instead of broadcasting, to keep the memory of a full
+    # sky map at one extra array.
+    tail = np.zeros(np.count_nonzero(positive))
+    for k in range(1, n_terms + 1):
+        tail += binom.pmf(k, n_terms, 0.5) * chi2.sf(ts[positive], k)
+    pvalue[positive] = tail
+    pvalue[np.isnan(ts)] = np.nan
+    return pvalue
+
+
+def _one_sided_ts_to_significance(
+    ts: ndarrf64, n_terms: int, low_ts_threshold: float, high_threshold: float
+) -> ndarrf64:
+    """Three-regime one-sided TS -> sigma conversion (excess or deficit TS).
+
+    Same regimes as :func:`_ts_to_significance`, with the chi-bar-squared
+    tail probability of :func:`_chibar_sf` in place of the chi-squared one.
+    A one-sided TS is ``0`` whenever no term deviates in the tested
+    direction (about ``2^-N`` of the pixels under the null), so the
+    significance is clipped at ``0``: ``0`` means no excess (deficit) at
+    all, and the significance does not decrease with the TS. *ts* holds
+    valid pixels only; ``NaN`` stays ``NaN``.
+    """
+    ts = np.clip(np.asarray(ts, dtype=np.float64), 0.0, None)
+    significance = np.full_like(ts, np.nan)
+    low_ts_regime = ts <= low_ts_threshold
+    mid_ts_regime = (ts > low_ts_threshold) & (ts <= high_threshold)
+    high_ts_regime = ts > high_threshold
+
+    significance[low_ts_regime] = norm.isf(_chibar_sf(ts[low_ts_regime], n_terms))
+    significance[mid_ts_regime] = np.sqrt(
+        chi2.isf(_chibar_sf(ts[mid_ts_regime], n_terms), 1)
+    )
+    # for very high ts values, we simply take the sqrt of the llratio
+    significance[high_ts_regime] = 0.968 * np.sqrt(ts[high_ts_regime])
+
+    return np.clip(significance, 0.0, None)
+
+
+def get_one_sided_significance_lhaaso(
+    llratio: ndarrf64,
+    mask: ndarrbool,
+    n_terms: int = 5,
+    low_ts_threshold: float = 110,
+    high_threshold: float = 1200,
+) -> np.ma.MaskedArray:
+    """Convert an excess or deficit TS map to a significance map in Gaussian
+    standard deviations.
+
+    2-D one-sided counterpart of :func:`get_significance_lhaaso`, for the
+    ``ts_excess`` and ``ts_deficit`` maps of :func:`get_ts_lhaaso`. The tail
+    probability of a one-sided TS follows a chi-bar-squared distribution
+    over the *n_terms* likelihood terms (see :func:`_chibar_sf`); it is
+    converted with the same three regimes as :func:`get_significance_lhaaso`.
+    The significance is clipped at ``0`` (``0`` = no excess, or deficit, in
+    any term).
+
+    The chi-bar-squared assumes Gaussian terms; with the few counts of the
+    combined high-fhit term the true tails are somewhat lower, so these are
+    nominal significances, to be calibrated with trials.
+
+    Pixels outside *mask* are masked in the output.
+
+    :param llratio: 2-D one-sided TS map (``ts_excess`` or ``ts_deficit``)
+    :param mask: ``True`` = pixel used in the analysis
+    :param n_terms: number of likelihood terms, ``len(low_fhit_bins) + 1``
+        (the high-fhit bins form one term)
+    :param low_ts_threshold: upper bound of the low-TS regime
+    :param high_threshold: lower bound of the high-TS (linear) regime
+    :return: masked significance map in Gaussian sigmas
+    """
+    significance = np.ma.masked_array(np.zeros(np.shape(llratio)), mask=~mask)
+    significance[mask] = _one_sided_ts_to_significance(
+        np.ma.getdata(llratio)[mask], n_terms, low_ts_threshold, high_threshold
+    )
 
     return significance
 
@@ -583,6 +814,7 @@ def save_th2d(
     bunit: str = "counts",
     add_coverage_hdu: bool = True,
     coverage_hdu_name: str = "COVERAGE",
+    extra_maps: dict[str, ndarrf64 | np.ma.MaskedArray] | None = None,
 ) -> None:
     """Write a 2D (RA, DEC) histogram to a FITS image with an equatorial CAR WCS.
 
@@ -600,6 +832,15 @@ def save_th2d(
     invert the values in the reader — the function still writes
     ``1 = valid`` because that matches the existing convention in this
     codebase.
+
+    Extra maps
+    ----------
+    ``extra_maps`` (``{extname: 2-D map}``) are written as image HDUs after
+    the primary one, with the same binning and WCS, the same ``BUNIT`` and
+    ``HISTTYPE = extname``; masked pixels become ``NaN``.  The primary
+    image and ``COVERAGE`` are unchanged, so readers of the primary image
+    are not affected.  Read one with
+    ``astropy.io.fits.getdata(path, extname=extname)``.
     """
     from datetime import datetime
 
@@ -679,8 +920,25 @@ def save_th2d(
 
     header["DATE"] = (datetime.now().strftime("%Y-%m-%d"), "File creation date")
 
-    # --- 4. Companion mask HDU ------------------------------------------
+    # --- 4. Extra maps (same binning and WCS) ---------------------------
     hdus = [primary_hdu]
+    for extname, extra_map in (extra_maps or {}).items():
+        if np.ma.isMaskedArray(extra_map):
+            extra_filled = np.ma.filled(extra_map, np.nan)
+        else:
+            extra_filled = np.asarray(extra_map)
+        extra_arr = np.asarray(extra_filled, dtype=np.float32)
+        if extra_arr.shape != hist2d_arr.shape:
+            raise ValueError(
+                f"extra map {extname} has shape {extra_arr.shape}, "
+                f"expected {hist2d_arr.shape}"
+            )
+        extra_hdu = fits.ImageHDU(data=extra_arr.T, header=wcs.to_header(), name=extname)
+        extra_hdu.header["HISTTYPE"] = (extname, "Histogram content type")
+        extra_hdu.header["BUNIT"] = (bunit, "Physical unit of pixel values")
+        hdus.append(extra_hdu)
+
+    # --- 5. Companion mask HDU ------------------------------------------
     if add_coverage_hdu and n_invalid:
         coverage = (~invalid).astype(np.uint8)  # 1=valid, 0=masked/NaN
         mask_hdu = fits.ImageHDU(data=coverage, name=coverage_hdu_name)

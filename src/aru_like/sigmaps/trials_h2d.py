@@ -42,7 +42,12 @@ from ..typing import (
     ndarri64,
 )
 from .segmented_search import blind_search_on_h2d
-from .ts_and_sig_maps import compute_null_alt_lhaaso, get_significance_lhaaso, save_th2d
+from .ts_and_sig_maps import (
+    compute_null_alt_lhaaso,
+    get_one_sided_significance_lhaaso,
+    get_significance_lhaaso,
+    save_th2d,
+)
 
 logger = get_logger(__name__)
 
@@ -222,7 +227,7 @@ def ts_and_sig_from_h2d(
         bin_id: (exp_cnts_maptree[bin_id], poisson_sample_cnts_maptree[bin_id])
         for bin_id in low_fhit_bins + high_fhit_bins
     }
-    null_map, alt_map = compute_null_alt_lhaaso(
+    null_map, alt_map, _, _ = compute_null_alt_lhaaso(
         exp_obs_maptree, low_fhit_bins, high_fhit_bins, mask=analysis_mask
     )
 
@@ -232,6 +237,79 @@ def ts_and_sig_from_h2d(
     sig_map = get_significance_lhaaso(ts_vals, mask=analysis_mask, ndof_eff=dof)
 
     return ts_vals, sig_map
+
+
+#: Maps computed in every trial, named as in the files written by
+#: ``arusigmap`` (``TS`` and ``SIG`` are the primary images of the TS and
+#: significance files).
+TRIAL_MAP_NAMES: tuple = (
+    "TS",
+    "TS_EXCESS",
+    "TS_DEFICIT",
+    "SIG",
+    "SIG_EXCESS",
+    "SIG_DEFICIT",
+)
+
+#: Maps the source finder can run on in the trials: significance maps only,
+#: since its seed and count thresholds are in sigma.
+SEARCH_MAP_NAMES: tuple = ("SIG", "SIG_EXCESS", "SIG_DEFICIT")
+
+
+def split_ts_and_sig_from_h2d(
+    exp_cnts_maptree: ExpCountsMaptreeContainer,
+    poisson_sample_cnts_maptree: ExpCountsMaptreeContainer,
+    low_fhit_bins: list[str],
+    high_fhit_bins: list[str],
+    analysis_mask: ndarrbool,
+    ndof_eff: int | None = None,
+) -> dict[str, np.ma.MaskedArray]:
+    """Compute the TS, its excess and deficit parts, and their significances
+    for one trial.
+
+    Like :func:`ts_and_sig_from_h2d`, with the split of
+    :func:`~aru_like.sigmaps.ts_and_sig_maps.compute_null_alt_lhaaso`.  The
+    ARU TS is converted with :func:`get_significance_lhaaso` (``ndof_eff``
+    DOF); the one-sided parts with
+    :func:`~aru_like.sigmaps.ts_and_sig_maps.get_one_sided_significance_lhaaso`
+    over ``len(low_fhit_bins) + 1`` terms, as in ``arusigmap``.
+
+    :param exp_cnts_maptree: smoothed expected counts (fixed null).
+    :param poisson_sample_cnts_maptree: smoothed Poisson sample
+        (per-trial alternative).
+    :param low_fhit_bins: bin ids processed individually.
+    :param high_fhit_bins: bin ids combined before the likelihood.
+    :param analysis_mask: ``True`` = pixel used, see
+        :func:`build_analysis_mask_h2d`.
+    :param ndof_eff: effective DOF of the ARU TS; defaults to
+        ``len(low_fhit_bins) + 1``.
+    :return: masked maps (mask = ``~analysis_mask``) keyed by
+        :data:`TRIAL_MAP_NAMES`.
+    """
+    exp_obs_maptree = {
+        bin_id: (exp_cnts_maptree[bin_id], poisson_sample_cnts_maptree[bin_id])
+        for bin_id in low_fhit_bins + high_fhit_bins
+    }
+    null_map, alt_map, ts_excess, ts_deficit = compute_null_alt_lhaaso(
+        exp_obs_maptree, low_fhit_bins, high_fhit_bins, mask=analysis_mask
+    )
+    ts_vals = -2 * (null_map - alt_map)
+
+    n_terms = len(low_fhit_bins) + 1
+    dof = ndof_eff if ndof_eff is not None else n_terms
+
+    return {
+        "TS": ts_vals,
+        "TS_EXCESS": ts_excess,
+        "TS_DEFICIT": ts_deficit,
+        "SIG": get_significance_lhaaso(ts_vals, mask=analysis_mask, ndof_eff=dof),
+        "SIG_EXCESS": get_one_sided_significance_lhaaso(
+            ts_excess, mask=analysis_mask, n_terms=n_terms
+        ),
+        "SIG_DEFICIT": get_one_sided_significance_lhaaso(
+            ts_deficit, mask=analysis_mask, n_terms=n_terms
+        ),
+    }
 
 
 #: Margin [deg] removed at each FOV edge before building declination bands.
@@ -487,6 +565,8 @@ def _save_trial_maps_h2d(
     ts_map: np.ma.MaskedArray,
     sig_map: np.ma.MaskedArray,
     metadata: LHAASOMetadataContainer,
+    extra_ts_maps: dict[str, np.ma.MaskedArray] | None = None,
+    extra_sig_maps: dict[str, np.ma.MaskedArray] | None = None,
 ) -> None:
     """Write one trial's TS and significance 2-D maps with ``save_th2d``.
 
@@ -499,6 +579,10 @@ def _save_trial_maps_h2d(
     :param ts_map: masked TS map.
     :param sig_map: masked significance map.
     :param metadata: binning and time metadata of the input maps.
+    :param extra_ts_maps: extra HDUs of the TS file, ``{extname: map}``
+        (e.g. ``TS_EXCESS``, ``TS_DEFICIT``).
+    :param extra_sig_maps: extra HDUs of the significance file
+        (e.g. ``SIG_EXCESS``, ``SIG_DEFICIT``).
     """
     common = dict(
         ra_min=metadata.ra_range[0],
@@ -517,6 +601,7 @@ def _save_trial_maps_h2d(
         ts_map,
         hist_type="TS",
         bunit="TS",
+        extra_maps=extra_ts_maps,
         **common,
     )
     save_th2d(
@@ -524,6 +609,7 @@ def _save_trial_maps_h2d(
         sig_map,
         hist_type="significance",
         bunit="sigma",
+        extra_maps=extra_sig_maps,
         **common,
     )
 
@@ -543,6 +629,7 @@ def run_aru_trials_h2d(
     seed: int | None = None,
     disable_progress: bool = False,
     outdir_trial_maps: Path | None = None,
+    search_map: str = "SIG",
 ) -> Table:
     """Run ``n_trials`` of the ARU pipeline on 2-D histogram maps.
 
@@ -574,6 +661,9 @@ def run_aru_trials_h2d(
     :param seed: seed for the random generator.
     :param disable_progress: suppress the tqdm progress bar.
     :param outdir_trial_maps: if given, write per-trial maps there.
+    :param search_map: significance map (one of :data:`SEARCH_MAP_NAMES`)
+        used by the source finder and stored as ``max_sigma`` /
+        ``max_sigma_dec``, the columns read by the FAR outputs.
     :return: table with columns ``trial_id``, ``max_sigma`` and
     ``max_sigma_dec`` ``(n_trials, n_bands)``; with *src_pix_radii*
     also ``n_det`` / ``det_max_sigma`` ``(n_trials, n_rad)`` and
@@ -583,11 +673,23 @@ def run_aru_trials_h2d(
     as ``DBEDG*``, radii as ``SRCRAD*`` and the seed threshold as
     ``SRCTHR``; see :func:`read_dec_band_edges` and
     :func:`read_source_radii`.
-    :raises ValueError: if ``n_trials <= 0`` or the analysis mask is empty.
+    In every case the all-sky and per-band maxima of every map in
+    :data:`TRIAL_MAP_NAMES` are stored as ``max_<name>`` and
+    ``max_<name>_dec`` (e.g. ``max_ts_excess``, ``max_sig_deficit_dec``),
+    so thresholds on any TS or significance map come from one run.
+    ``SRCHMAP`` holds *search_map* and ``NTERMS`` the number of
+    likelihood terms of the one-sided significances.
+    :raises ValueError: if ``n_trials <= 0``, *search_map* is unknown or the
+        analysis mask is empty.
     :raises KeyError: if a requested bin is missing from a maptree.
     """
     if n_trials <= 0:
         raise ValueError("n_trials must be > 0")
+
+    if search_map not in SEARCH_MAP_NAMES:
+        raise ValueError(
+            f"search_map must be one of {SEARCH_MAP_NAMES}, got {search_map!r}"
+        )
 
     needed = set(low_fhit_bins) | set(high_fhit_bins)
     for name, tree in (
@@ -645,14 +747,17 @@ def run_aru_trials_h2d(
     else:
         alt_source, tag = source_injected_exp_maptree, "steady_flare"
 
-    max_sigmas = np.zeros(n_trials, dtype=np.float64)
-    max_sigmas_dec = np.full((n_trials, n_bands), np.nan, dtype=np.float64)
+    max_maps = {name: np.zeros(n_trials, dtype=np.float64) for name in TRIAL_MAP_NAMES}
+    max_maps_dec = {
+        name: np.full((n_trials, n_bands), np.nan, dtype=np.float64)
+        for name in TRIAL_MAP_NAMES
+    }
     for trial in tqdm(range(n_trials), desc="ARU trials (2-D)", disable=disable_progress):
         sample = poisson_sample_h2d(alt_source, fov_mask, rng)
         sample_smoothed = smooth_maptree_h2d(sample, psf_radii, pix_size, fov_mask)
         del sample
 
-        ts_map, sig_map = ts_and_sig_from_h2d(
+        trial_maps = split_ts_and_sig_from_h2d(
             exp_maptree_smoothed,
             sample_smoothed,
             low_fhit_bins,
@@ -663,10 +768,22 @@ def run_aru_trials_h2d(
         del sample_smoothed
 
         if outdir_trial_maps is not None:
-            _save_trial_maps_h2d(outdir_trial_maps, trial, tag, ts_map, sig_map, metadata)
+            _save_trial_maps_h2d(
+                outdir_trial_maps,
+                trial,
+                tag,
+                trial_maps["TS"],
+                trial_maps["SIG"],
+                metadata,
+                extra_ts_maps={k: trial_maps[k] for k in ("TS_EXCESS", "TS_DEFICIT")},
+                extra_sig_maps={k: trial_maps[k] for k in ("SIG_EXCESS", "SIG_DEFICIT")},
+            )
 
-        max_sigmas[trial] = _max_significance_h2d(sig_map)
-        max_sigmas_dec[trial] = _max_significance_per_dec_band_h2d(sig_map, band_columns)
+        for name in TRIAL_MAP_NAMES:
+            max_maps[name][trial] = _max_significance_h2d(trial_maps[name])
+            max_maps_dec[name][trial] = _max_significance_per_dec_band_h2d(
+                trial_maps[name], band_columns
+            )
 
         if do_search:
             (
@@ -676,17 +793,24 @@ def run_aru_trials_h2d(
                 det_max_dec[trial],
                 n_det_thr[trial],
                 n_det_thr_dec[trial],
-            ) = search_sources_h2d(sig_map, wcs, band_edges, radii)
+            ) = search_sources_h2d(trial_maps[search_map], wcs, band_edges, radii)
 
     table = Table(
         data={
             "trial_id": np.arange(n_trials, dtype=np.int64),
-            "max_sigma": max_sigmas,
-            "max_sigma_dec": max_sigmas_dec,
+            "max_sigma": max_maps[search_map],
+            "max_sigma_dec": max_maps_dec[search_map],
         }
     )
     table["max_sigma"].unit = "sigma"
     table["max_sigma_dec"].unit = "sigma"
+    for name in TRIAL_MAP_NAMES:
+        column = f"max_{name.lower()}"
+        table[column] = max_maps[name]
+        table[f"{column}_dec"] = max_maps_dec[name]
+        if name.startswith("SIG"):
+            table[column].unit = "sigma"
+            table[f"{column}_dec"].unit = "sigma"
     table.meta["NTRIALS"] = int(n_trials)
     table.meta["MODE"] = tag
     table.meta["DECMIN"] = float(metadata.dec_fov_min)
@@ -699,6 +823,8 @@ def run_aru_trials_h2d(
     table.meta["RASTEP"] = float(metadata.ra_width)
     table.meta["DECSTEP"] = float(metadata.dec_width)
     table.meta["NDOF"] = int(ndof_eff if ndof_eff is not None else len(low_fhit_bins) + 1)
+    table.meta["NTERMS"] = len(low_fhit_bins) + 1
+    table.meta["SRCHMAP"] = search_map
     table.meta["NDECBND"] = n_bands
     table.meta["DBWIDTH"] = float(dec_band_width)
     table.meta["DBMARGIN"] = float(dec_edge_margin)

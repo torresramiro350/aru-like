@@ -7,6 +7,11 @@ Worflow
     ``lt_smoothed_data*(st_bkg_smooth / lt_bkg_smooth)``.
 3. Compute the ARU TS and significance maps
 4. Save TS/significance maps with corresponding distributions for all sky
+   (LHAASO: the TS file also holds the excess and deficit parts of the TS
+   as the ``TS_EXCESS`` and ``TS_DEFICIT`` HDUs; the significance file
+   holds their one-sided significances, ``SIG_EXCESS`` and ``SIG_DEFICIT``,
+   and the signed significances of the summed low and high fHit bins,
+   ``SIG_LOW`` and ``SIG_HIGH``)
 """
 
 import argparse
@@ -26,6 +31,7 @@ from aru_like.sigmaps import (
     display_ts_h2d,
     display_ts_map,
     get_loglike_map,
+    get_one_sided_significance_lhaaso,
     get_significance_lhaaso,
     get_significance_map,
     get_ts_lhaaso,
@@ -236,7 +242,7 @@ def _estimate_ts_and_significance_from_lhaaso_maptree(args: argparse.Namespace) 
     _, long_term_maptree = read_smoothed_lhaaso_map(args.input_smoothed_map_long_term)
     bkg_mask = short_term_metadata.mask
 
-    ts_map_all = get_ts_lhaaso(
+    ts_map_all, ts_excess, ts_deficit, sigmap_low, sigmap_high = get_ts_lhaaso(
         short_term_maptree=short_term_maptree,
         long_term_maptree=long_term_maptree,
         low_bins=low_fhit_bins,
@@ -265,11 +271,22 @@ def _estimate_ts_and_significance_from_lhaaso_maptree(args: argparse.Namespace) 
         overwrite=True,
         hist_type="TS",
         bunit="TS",
+        extra_maps={"TS_EXCESS": ts_excess, "TS_DEFICIT": ts_deficit},
     )
 
     expected_dof = len(low_fhit_bins) + 1
     logger.info("Evaluating the significance map")
     sigmap_all = get_significance_lhaaso(ts_map_all, mask=bkg_mask, ndof_eff=expected_dof)
+
+    # NOTE: the excess and deficit TS are one-sided, so their tail follows a
+    # chi-bar-squared over the same terms (low bins + combined high bins).
+    logger.info("Evaluating the excess and deficit significance maps")
+    sigmap_excess = get_one_sided_significance_lhaaso(
+        ts_excess, mask=bkg_mask, n_terms=expected_dof
+    )
+    sigmap_deficit = get_one_sided_significance_lhaaso(
+        ts_deficit, mask=bkg_mask, n_terms=expected_dof
+    )
 
     save_th2d(
         args.outdir / f"sigmap_skymap_{tsmap_name}_all_bins.fits.gz",
@@ -286,6 +303,12 @@ def _estimate_ts_and_significance_from_lhaaso_maptree(args: argparse.Namespace) 
         overwrite=True,
         hist_type="significance",
         bunit="sigma",
+        extra_maps={
+            "SIG_EXCESS": sigmap_excess,
+            "SIG_DEFICIT": sigmap_deficit,
+            "SIG_LOW": sigmap_low,
+            "SIG_HIGH": sigmap_high,
+        },
     )
 
     if args.generate_figures:

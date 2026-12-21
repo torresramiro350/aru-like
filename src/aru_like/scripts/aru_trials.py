@@ -77,6 +77,7 @@ from aru_like.sigmaps.far_figures import plot_far_curve
 from aru_like.smoothing.iomaps import _is_lhaaso
 from aru_like.sigmaps.trials_h2d import (
     BKG_EROSION_DEG,
+    SEARCH_MAP_NAMES,
     SEARCH_THRESHOLD_SIGMA,
     read_source_radii,
 )
@@ -486,6 +487,7 @@ def _run_lhaaso(args: argparse.Namespace) -> None:
         seed=args.seed,
         disable_progress=False,
         outdir_trial_maps=args.outdir if args.save_maps else None,
+        search_map=args.search_map,
     )
 
     if args.src_pix_radii:
@@ -679,6 +681,15 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Run the 2-D source finder (seed threshold "
         f"{SEARCH_THRESHOLD_SIGMA:g} sigma) on every trial map, once per "
         "source radius [pixels]; disabled if omitted.",
+    )
+    lhaaso_parser.add_argument(
+        "--search-map",
+        dest="search_map",
+        choices=SEARCH_MAP_NAMES,
+        default="SIG",
+        help="Significance map used by the source finder and stored as "
+        "max_sigma: SIG (ARU), SIG_EXCESS or SIG_DEFICIT. The maxima of all "
+        "TS and significance maps are stored in every case.",
     )
     lhaaso_parser.set_defaults(handler=_run_lhaaso)
 

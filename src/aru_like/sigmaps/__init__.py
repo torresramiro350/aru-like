@@ -27,6 +27,9 @@ from .trials_h2d import (
     read_source_radii,
     read_finder_thresholds,
     SEARCH_THRESHOLD_SIGMA,
+    split_ts_and_sig_from_h2d,
+    SEARCH_MAP_NAMES,
+    TRIAL_MAP_NAMES,
 )
 from .ts_and_sig_maps import (
     display_sig_dist,
@@ -45,6 +48,8 @@ from .ts_and_sig_maps import (
     get_ts_map_fava,
     save_skymap,
     save_th2d,
+    get_one_sided_significance_lhaaso,
+    get_signed_significance_lhaaso,
 )
 
 __all__ = [
@@ -91,4 +96,9 @@ __all__ = [
     "read_source_radii",
     "read_finder_thresholds",
     "SEARCH_THRESHOLD_SIGMA",
+    "get_one_sided_significance_lhaaso",
+    "get_signed_significance_lhaaso",
+    "split_ts_and_sig_from_h2d",
+    "SEARCH_MAP_NAMES",
+    "TRIAL_MAP_NAMES",
 ]

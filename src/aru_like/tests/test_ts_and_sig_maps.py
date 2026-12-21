@@ -169,6 +169,55 @@ def test_get_loglike_lhaaso_handles_zero_mu_and_zero_counts():
 
 
 # --------------------------------------------------------------------------- #
+# compute_null_alt_lhaaso / get_ts_lhaaso  (TS split in excess and deficit)
+# --------------------------------------------------------------------------- #
+
+
+def test_compute_null_alt_lhaaso_splits_terms_by_sign():
+    shape = (3, 2)
+    mask = np.ones(shape, dtype=bool)
+    pairs = {
+        "0": (np.full(shape, 5.0), np.full(shape, 8.0)),  # low term: excess
+        "1": (np.full(shape, 2.0), np.full(shape, 0.0)),  # high term:
+        "2": (np.full(shape, 1.0), np.full(shape, 1.0)),  # exp 3, obs 1
+    }
+
+    null, alt, ts_exc, ts_def = tsm.compute_null_alt_lhaaso(
+        pairs, ["0"], ["1", "2"], mask
+    )
+
+    np.testing.assert_allclose(ts_exc, 2 * (8 * np.log(8 / 5) - 3))
+    np.testing.assert_allclose(ts_def, 2 * (np.log(1 / 3) + 2))
+    np.testing.assert_allclose(ts_exc + ts_def, -2 * (null - alt))
+
+
+def test_get_ts_lhaaso_split_sums_to_total_ts():
+    rng = np.random.default_rng(3)
+    shape = (6, 4)
+    mask = np.ones(shape, dtype=bool)
+    mask[:, 0] = False
+    bins = ["0", "1", "2"]
+    short_term = {
+        b: {"data": rng.poisson(3.0, shape).astype(float), "bkg": np.full(shape, 10.0)}
+        for b in bins
+    }
+    long_term = {
+        b: {"data": np.full(shape, 3.0), "bkg": np.full(shape, 10.0)} for b in bins
+    }
+
+    ts, ts_exc, ts_def, _, _ = tsm.get_ts_lhaaso(
+        short_term, long_term, ["0"], ["1", "2"], mask, disable_progress=True
+    )
+
+    np.testing.assert_allclose(
+        np.ma.getdata(ts_exc + ts_def)[mask], np.ma.getdata(ts)[mask]
+    )
+    assert np.all(np.ma.compressed(ts_exc) >= 0.0)
+    assert np.all(np.ma.compressed(ts_def) >= 0.0)
+    np.testing.assert_array_equal(np.ma.getmaskarray(ts_exc), ~mask)
+
+
+# --------------------------------------------------------------------------- #
 # compute_null_alt_maps
 # --------------------------------------------------------------------------- #
 
@@ -374,6 +423,50 @@ def test_get_significance_lhaaso_monotonic_in_ts():
 
 
 # --------------------------------------------------------------------------- #
+# get_signed_significance_lhaaso  (summed low / high fhit bins)
+# --------------------------------------------------------------------------- #
+
+
+def test_get_signed_significance_lhaaso_matches_hand_values():
+    shape = (3, 2)
+    mask = np.ones(shape, dtype=bool)
+    mask[0, 0] = False
+    pairs = {
+        "0": (np.full(shape, 5.0), np.full(shape, 8.0)),  # excess
+        "1": (np.full(shape, 2.0), np.full(shape, 0.0)),  # summed with "2":
+        "2": (np.full(shape, 1.0), np.full(shape, 1.0)),  # exp 3, obs 1
+    }
+
+    sig_low = tsm.get_signed_significance_lhaaso(pairs, ["0"], mask)
+    sig_high = tsm.get_signed_significance_lhaaso(pairs, ["1", "2"], mask)
+
+    np.testing.assert_allclose(sig_low.compressed(), np.sqrt(2 * (8 * np.log(8 / 5) - 3)))
+    np.testing.assert_allclose(sig_high.compressed(), -np.sqrt(2 * (np.log(1 / 3) + 2)))
+    np.testing.assert_array_equal(np.ma.getmaskarray(sig_low), ~mask)
+
+
+def test_get_ts_lhaaso_sig_high_squared_is_high_term_ts():
+    # With one low bin, the TS has two terms: TS = S_low**2 + S_high**2.
+    rng = np.random.default_rng(5)
+    shape = (6, 4)
+    mask = np.ones(shape, dtype=bool)
+    bins = ["0", "1", "2"]
+    short_term = {
+        b: {"data": rng.poisson(3.0, shape).astype(float), "bkg": np.full(shape, 10.0)}
+        for b in bins
+    }
+    long_term = {
+        b: {"data": np.full(shape, 3.0), "bkg": np.full(shape, 10.0)} for b in bins
+    }
+
+    ts, _, _, sig_low, sig_high = tsm.get_ts_lhaaso(
+        short_term, long_term, ["0"], ["1", "2"], mask, disable_progress=True
+    )
+
+    np.testing.assert_allclose(np.ma.getdata(sig_low**2 + sig_high**2), np.ma.getdata(ts))
+
+
+# --------------------------------------------------------------------------- #
 # save_skymap
 # --------------------------------------------------------------------------- #
 
@@ -532,3 +625,48 @@ def test_display_dist_h2d_ignores_non_finite_pixels(tmp_path, display):
         display(data, tmp_path, "h2d", is_h2D=True)
 
     assert list(tmp_path.glob("*.png"))
+
+
+# --------------------------------------------------------------------------- #
+# get_one_sided_significance_lhaaso  (excess / deficit TS, chi-bar-squared)
+# --------------------------------------------------------------------------- #
+
+
+def test_get_one_sided_significance_lhaaso_one_term_is_sqrt_ts():
+    # With one term, P(TS >= t) = chi2.sf(t, 1) / 2, so sigma = sqrt(TS).
+    ts = np.array([[0.0, 1.0, 4.0, 9.0, 25.0, 100.0]])
+    sig = tsm.get_one_sided_significance_lhaaso(
+        ts, mask=np.ones_like(ts, dtype=bool), n_terms=1
+    )
+    np.testing.assert_allclose(np.ma.getdata(sig), np.sqrt(ts), atol=1e-10)
+
+
+def test_get_one_sided_significance_lhaaso_matches_simulated_tail():
+    rng = np.random.default_rng(1)
+    z = rng.standard_normal((400_000, 5))
+    ts_sim = np.where(z > 0, z**2, 0.0).sum(axis=1)
+    t = 10.0
+    expected = norm.isf(np.mean(ts_sim >= t))
+
+    sig = tsm.get_one_sided_significance_lhaaso(
+        np.array([[t]]), mask=np.ones((1, 1), dtype=bool), n_terms=5
+    )
+    np.testing.assert_allclose(np.ma.getdata(sig)[0, 0], expected, atol=0.02)
+
+
+def test_get_one_sided_significance_lhaaso_zero_ts_is_zero_and_monotonic():
+    ts = np.linspace(0.0, 100.0, 1001)[None, :]
+    sig = tsm.get_one_sided_significance_lhaaso(
+        ts, mask=np.ones_like(ts, dtype=bool), n_terms=5
+    )
+    data = np.ma.getdata(sig)[0]
+    assert data[0] == 0.0
+    assert np.all(data >= 0.0)
+    assert np.all(np.diff(data) >= 0.0)
+
+
+def test_get_one_sided_significance_lhaaso_masks_outside_pixels():
+    ts = np.array([[1.0, 2.0], [3.0, 4.0]])
+    mask = np.array([[True, False], [True, True]])
+    sig = tsm.get_one_sided_significance_lhaaso(ts, mask=mask)
+    np.testing.assert_array_equal(np.ma.getmaskarray(sig), ~mask)
