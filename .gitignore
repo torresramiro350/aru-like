@@ -31,3 +31,7 @@ wheels/
 
 #VScode
 .vscode
+
+# pytest
+coverage.xml
+.coverage
