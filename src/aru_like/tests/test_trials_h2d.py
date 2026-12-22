@@ -601,3 +601,36 @@ def test_run_aru_trials_h2d_writes_trial_maps(tmp_path, exp_maptree, psf_radii, 
         "tsmap_h2d_trial_0_bkg_only.fits.gz",
         "tsmap_h2d_trial_1_bkg_only.fits.gz",
     ]
+
+
+def test_run_aru_trials_h2d_searches_several_maps(
+    exp_maptree, injected_maptree, psf_radii, metadata
+):
+    names = ["SIG_EXCESS", "SIG_DEFICIT", "SIG"]
+    kwargs = dict(source_injected_exp_maptree=injected_maptree, src_pix_radii=[0, 1])
+    table = _run(exp_maptree, psf_radii, metadata, search_map=names, **kwargs)
+
+    assert th2d.read_search_maps(table) == names
+    assert table.meta["SRCHMAP"] == "SIG_EXCESS"
+    np.testing.assert_array_equal(table["max_sigma"], table["max_sig_excess"])
+    # Each map gives the same results as a run that searches it alone.
+    for name in names:
+        alone = _run(exp_maptree, psf_radii, metadata, search_map=name, **kwargs)
+        for base in (
+            "n_det",
+            "n_det_dec",
+            "det_max_sigma",
+            "det_max_sigma_dec",
+            "n_det_thr",
+            "n_det_thr_dec",
+        ):
+            column = th2d.finder_column(base, name, names)
+            np.testing.assert_array_equal(table[column], alone[base])
+
+
+def test_finder_column_names():
+    names = ["SIG", "SIG_DEFICIT"]
+    assert th2d.finder_column("n_det", "SIG", names) == "n_det"
+    assert th2d.finder_column("n_det", "SIG_DEFICIT", names) == "n_det_sig_deficit"
+    with pytest.raises(ValueError, match="not searched"):
+        th2d.finder_column("n_det", "SIG_EXCESS", names)

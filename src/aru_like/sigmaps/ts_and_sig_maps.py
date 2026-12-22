@@ -4,7 +4,7 @@ import healpy as hp
 import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
 import numpy as np
-from scipy.special import gammaln, xlogy
+from scipy.special import erfc, gammaln, xlogy
 from scipy.stats import binom, chi2, norm
 
 from aru_like.processing.skymap_processing import get_exp_counts_h2d, get_exp_counts_map
@@ -592,11 +592,20 @@ def _chibar_sf(ts: ndarrf64, n_terms: int) -> ndarrf64:
     ts = np.asarray(ts, dtype=np.float64)
     pvalue = np.ones_like(ts)
     positive = ts > 0
-    # NOTE: loop over k instead of broadcasting, to keep the memory of a full
-    # sky map at one extra array.
-    tail = np.zeros(np.count_nonzero(positive))
+    # Closed forms of the chi2 tails for integer dof (exact; chi2.sf is very
+    # slow for 1 dof), with x = t / 2: Q_1 = erfc(sqrt(x)), Q_2 = exp(-x),
+    # Q_{k+2} = Q_k + x^(k/2) exp(-x) / Gamma(k/2 + 1).
+    x = 0.5 * ts[positive]
+    exp_x = np.exp(-x)
+    # Tail Q_k and step Q_{k+2} - Q_k of the odd and even chains.
+    odd = [erfc(np.sqrt(x)), 2.0 / np.sqrt(np.pi) * np.sqrt(x) * exp_x]
+    even = [exp_x, x * exp_x]
+    tail = np.zeros_like(x)
     for k in range(1, n_terms + 1):
-        tail += binom.pmf(k, n_terms, 0.5) * chi2.sf(ts[positive], k)
+        chain = odd if k % 2 else even
+        tail += binom.pmf(k, n_terms, 0.5) * chain[0]
+        chain[0] = chain[0] + chain[1]
+        chain[1] = chain[1] * x / (0.5 * k + 1.0)
     pvalue[positive] = tail
     pvalue[np.isnan(ts)] = np.nan
     return pvalue

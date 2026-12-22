@@ -30,6 +30,8 @@ from .trials_h2d import (
     split_ts_and_sig_from_h2d,
     SEARCH_MAP_NAMES,
     TRIAL_MAP_NAMES,
+    finder_column,
+    read_search_maps,
 )
 from .ts_and_sig_maps import (
     display_sig_dist,
@@ -101,4 +103,6 @@ __all__ = [
     "split_ts_and_sig_from_h2d",
     "SEARCH_MAP_NAMES",
     "TRIAL_MAP_NAMES",
+    "finder_column",
+    "read_search_maps",
 ]

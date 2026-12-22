@@ -547,6 +547,37 @@ def read_source_radii(table: Table) -> ndarri64:
     return np.array([table.meta[f"SRCRAD{j}"] for j in range(n_rad)], dtype=np.int64)
 
 
+def read_search_maps(table: Table) -> list[str]:
+    """Recover the maps searched by the source finder in the trials.
+
+    :param table: trials table from :func:`run_aru_trials_h2d`.
+    :return: map names (from :data:`SEARCH_MAP_NAMES`), in the order given to
+        the trials; the first one is also the map of ``max_sigma``.
+    """
+    n_maps = int(table.meta["NSRCHMAP"])
+    return [str(table.meta[f"SRCHMAP{i}"]) for i in range(n_maps)]
+
+
+def finder_column(column: str, search_map: str, search_maps: list[str]) -> str:
+    """Name of a source-finder column of the trials table for one map.
+
+    The first searched map uses the plain names (``n_det``,
+    ``det_max_sigma``, ...); the others add the map name, e.g.
+    ``det_max_sigma_dec_sig_deficit``.
+
+    :param column: plain column name, e.g. ``"det_max_sigma"``.
+    :param search_map: searched map, one of *search_maps*.
+    :param search_maps: all searched maps, see :func:`read_search_maps`.
+    :return: column name.
+    :raises ValueError: if *search_map* was not searched.
+    """
+    if search_map not in search_maps:
+        raise ValueError(f"{search_map!r} was not searched, only {search_maps}")
+    if search_map == search_maps[0]:
+        return column
+    return f"{column}_{search_map.lower()}"
+
+
 def read_finder_thresholds(table: Table) -> ndarrf64:
     """Recover the thresholds at which finder segments were counted.
 
@@ -629,7 +660,7 @@ def run_aru_trials_h2d(
     seed: int | None = None,
     disable_progress: bool = False,
     outdir_trial_maps: Path | None = None,
-    search_map: str = "SIG",
+    search_map: str | list[str] = "SIG",
 ) -> Table:
     """Run ``n_trials`` of the ARU pipeline on 2-D histogram maps.
 
@@ -661,9 +692,12 @@ def run_aru_trials_h2d(
     :param seed: seed for the random generator.
     :param disable_progress: suppress the tqdm progress bar.
     :param outdir_trial_maps: if given, write per-trial maps there.
-    :param search_map: significance map (one of :data:`SEARCH_MAP_NAMES`)
-        used by the source finder and stored as ``max_sigma`` /
-        ``max_sigma_dec``, the columns read by the FAR outputs.
+    :param search_map: significance map, or list of maps (from
+        :data:`SEARCH_MAP_NAMES`), searched by the source finder in every
+        trial.  The first one is also stored as ``max_sigma`` /
+        ``max_sigma_dec``, the columns read by the FAR outputs.  Its finder
+        columns have the plain names; those of the other maps add the map
+        name (see :func:`finder_column`).
     :return: table with columns ``trial_id``, ``max_sigma`` and
     ``max_sigma_dec`` ``(n_trials, n_bands)``; with *src_pix_radii*
     also ``n_det`` / ``det_max_sigma`` ``(n_trials, n_rad)`` and
@@ -686,9 +720,11 @@ def run_aru_trials_h2d(
     if n_trials <= 0:
         raise ValueError("n_trials must be > 0")
 
-    if search_map not in SEARCH_MAP_NAMES:
+    search_maps = [search_map] if isinstance(search_map, str) else list(search_map)
+    search_maps = list(dict.fromkeys(search_maps))  # drop repeated names
+    if not search_maps or not set(search_maps) <= set(SEARCH_MAP_NAMES):
         raise ValueError(
-            f"search_map must be one of {SEARCH_MAP_NAMES}, got {search_map!r}"
+            f"search_map must be among {SEARCH_MAP_NAMES}, got {search_map!r}"
         )
 
     needed = set(low_fhit_bins) | set(high_fhit_bins)
@@ -727,15 +763,23 @@ def run_aru_trials_h2d(
         radii = sorted({int(r) for r in src_pix_radii})
         n_rad = len(radii)
         wcs = make_h2d_wcs(metadata)
-        n_det = np.zeros((n_trials, n_rad), dtype=np.int64)
-        n_det_dec = np.zeros((n_trials, n_rad, n_bands), dtype=np.int64)
         n_fthr = len(FINDER_COUNT_THRESHOLDS)
-        n_det_thr = np.zeros((n_trials, n_rad, n_fthr), dtype=np.int64)
-        n_det_thr_dec = np.zeros((n_trials, n_rad, n_fthr, n_bands), dtype=np.int64)
-        det_max = np.full((n_trials, n_rad), np.nan)
-        det_max_dec = np.full((n_trials, n_rad, n_bands), np.nan)
+        shape = (n_trials, n_rad)
+        # Per map, in the order returned by search_sources_h2d.
+        finder = {
+            name: {
+                "n_det": np.zeros(shape, dtype=np.int64),
+                "n_det_dec": np.zeros((*shape, n_bands), dtype=np.int64),
+                "det_max_sigma": np.full(shape, np.nan),
+                "det_max_sigma_dec": np.full((*shape, n_bands), np.nan),
+                "n_det_thr": np.zeros((*shape, n_fthr), dtype=np.int64),
+                "n_det_thr_dec": np.zeros((*shape, n_fthr, n_bands), dtype=np.int64),
+            }
+            for name in search_maps
+        }
         logger.info(
-            f"Source finder: seed {SEARCH_THRESHOLD_SIGMA:g} sigma, radii {radii} pixels"
+            f"Source finder: maps {search_maps}, seed {SEARCH_THRESHOLD_SIGMA:g} "
+            f"sigma, radii {radii} pixels"
         )
     # Smooth the null once: fixed TS reference for all trials.
     exp_maptree_smoothed = smooth_maptree_h2d(
@@ -786,20 +830,16 @@ def run_aru_trials_h2d(
             )
 
         if do_search:
-            (
-                n_det[trial],
-                n_det_dec[trial],
-                det_max[trial],
-                det_max_dec[trial],
-                n_det_thr[trial],
-                n_det_thr_dec[trial],
-            ) = search_sources_h2d(trial_maps[search_map], wcs, band_edges, radii)
+            for name in search_maps:
+                results = search_sources_h2d(trial_maps[name], wcs, band_edges, radii)
+                for values, result in zip(finder[name].values(), results):
+                    values[trial] = result
 
     table = Table(
         data={
             "trial_id": np.arange(n_trials, dtype=np.int64),
-            "max_sigma": max_maps[search_map],
-            "max_sigma_dec": max_maps_dec[search_map],
+            "max_sigma": max_maps[search_maps[0]],
+            "max_sigma_dec": max_maps_dec[search_maps[0]],
         }
     )
     table["max_sigma"].unit = "sigma"
@@ -824,23 +864,24 @@ def run_aru_trials_h2d(
     table.meta["DECSTEP"] = float(metadata.dec_width)
     table.meta["NDOF"] = int(ndof_eff if ndof_eff is not None else len(low_fhit_bins) + 1)
     table.meta["NTERMS"] = len(low_fhit_bins) + 1
-    table.meta["SRCHMAP"] = search_map
+    table.meta["SRCHMAP"] = search_maps[0]
+    table.meta["NSRCHMAP"] = len(search_maps)
+    for i, name in enumerate(search_maps):
+        table.meta[f"SRCHMAP{i}"] = name
     table.meta["NDECBND"] = n_bands
     table.meta["DBWIDTH"] = float(dec_band_width)
     table.meta["DBMARGIN"] = float(dec_edge_margin)
     for i, edge in enumerate(band_edges):
         table.meta[f"DBEDG{i}"] = float(edge)
     if do_search:
-        table["n_det"] = n_det
-        table["n_det_dec"] = n_det_dec
-        table["det_max_sigma"] = det_max
-        table["det_max_sigma_dec"] = det_max_dec
-        table["det_max_sigma"].unit = "sigma"
-        table["det_max_sigma_dec"].unit = "sigma"
+        for name in search_maps:
+            for base, values in finder[name].items():
+                column = finder_column(base, name, search_maps)
+                table[column] = values
+                if base.startswith("det_max_sigma"):
+                    table[column].unit = "sigma"
         table.meta["SRCTHR"] = float(SEARCH_THRESHOLD_SIGMA)
         table.meta["NSRCRAD"] = n_rad
-        table["n_det_thr"] = n_det_thr
-        table["n_det_thr_dec"] = n_det_thr_dec
         table.meta["NFTHR"] = n_fthr
         for k, thr in enumerate(FINDER_COUNT_THRESHOLDS):
             table.meta[f"FTHR{k}"] = float(thr)

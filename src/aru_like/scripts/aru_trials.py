@@ -80,6 +80,8 @@ from aru_like.sigmaps.trials_h2d import (
     SEARCH_MAP_NAMES,
     SEARCH_THRESHOLD_SIGMA,
     read_source_radii,
+    finder_column,
+    read_search_maps,
 )
 from aru_like.typing.types_catalog import (
     ExpCountsMaptreeContainer,
@@ -491,16 +493,20 @@ def _run_lhaaso(args: argparse.Namespace) -> None:
     )
 
     if args.src_pix_radii:
-        det = np.asarray(per_trial["det_max_sigma"], dtype=np.float64)
-        det = np.where(np.isnan(det), -np.inf, det)  # NaN = no segment
-        for j, radius in enumerate(read_source_radii(per_trial)):
-            frac = ", ".join(
-                f"P(peak>={t:g})={np.mean(det[:, j] >= t):.3e}" for t in (4.0, 5.0)
-            )
-            logger.info(
-                f"Source finder r={radius} pix: mean segments per map="
-                f"{per_trial['n_det'][:, j].mean():.1f}, {frac}"
-            )
+        search_maps = read_search_maps(per_trial)
+        for name in search_maps:
+            n_det = per_trial[finder_column("n_det", name, search_maps)]
+            det = per_trial[finder_column("det_max_sigma", name, search_maps)]
+            det = np.asarray(det, dtype=np.float64)
+            det = np.where(np.isnan(det), -np.inf, det)  # NaN = no segment
+            for j, radius in enumerate(read_source_radii(per_trial)):
+                frac = ", ".join(
+                    f"P(peak>={t:g})={np.mean(det[:, j] >= t):.3e}" for t in (4.0, 5.0)
+                )
+                logger.info(
+                    f"Source finder {name} r={radius} pix: mean segments per map="
+                    f"{n_det[:, j].mean():.1f}, {frac}"
+                )
 
     _write_and_plot_trials(
         per_trial,
@@ -686,10 +692,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "--search-map",
         dest="search_map",
         choices=SEARCH_MAP_NAMES,
-        default="SIG",
-        help="Significance map used by the source finder and stored as "
-        "max_sigma: SIG (ARU), SIG_EXCESS or SIG_DEFICIT. The maxima of all "
-        "TS and significance maps are stored in every case.",
+        nargs="+",
+        default=["SIG"],
+        help="Significance map(s) searched by the source finder in every trial: "
+        "SIG (ARU), SIG_EXCESS and/or SIG_DEFICIT. The first one is also stored "
+        "as max_sigma. The maxima of all TS and significance maps are stored in "
+        "every case.",
     )
     lhaaso_parser.set_defaults(handler=_run_lhaaso)
 
